@@ -31,7 +31,7 @@ in settings:
 | `opencode-server`   | local OpenCode HttpApi      | the OpenCode server on this machine        |
 
 Presets ship for OpenAI, Anthropic, Google, OpenCode server (local), OpenCode
-Zen, OpenCode Go, OpenRouter, Groq, DeepSeek, Mistral, xAI, Together, Fireworks,
+Models, OpenCode Go, OpenRouter, Groq, DeepSeek, Mistral, xAI, Together, Fireworks,
 Cerebras, Perplexity, Nebius, Hyperbolic, Novita, Ollama, LM Studio, llama.cpp,
 and vLLM. Anything not listed works through **Custom (OpenAI-compatible)** by
 pasting a base URL.
@@ -51,7 +51,7 @@ blocks the request before it leaves the page.
 - **Local runtimes** need to be told to accept browser origins — for example
   `OLLAMA_ORIGINS="*"` for Ollama, or `--allowed-origins` for vLLM.
 - **Some providers block browser origins entirely.** They cannot be used without
-  a proxy, and no client-side change will fix it. OpenCode Zen and OpenCode Go
+  a proxy, and no client-side change will fix it. OpenCode Models and OpenCode Go
   are both in this group: their hosted APIs answer CORS preflights with a 404.
   Use the **OpenCode server (local)** preset instead if OpenCode runs on the
   same machine.
@@ -64,7 +64,8 @@ conversation rather than mid-message.
 
 If OpenCode is running on your machine, the **OpenCode server (local)** preset
 keeps the app browser-only: the page calls `http://127.0.0.1:49374`, and
-OpenCode makes the upstream request with your OpenCode Go or Zen credentials.
+OpenCode makes the upstream request with your OpenCode Go or OpenCode Models
+credentials.
 
 1. Get the server address with `opencode service status`.
 2. Use the password from `opencode service get password` as the provider key.

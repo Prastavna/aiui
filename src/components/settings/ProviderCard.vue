@@ -336,6 +336,17 @@ function remove() {
           <p v-if="preset?.note" class="text-xs leading-5 text-muted-foreground">
             {{ preset.note }}
           </p>
+          <p v-if="preset?.noteUrl" class="text-xs leading-5">
+            <a
+              :href="preset.noteUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Ready-made CORS proxy
+              <ExternalLink class="size-3" />
+            </a>
+          </p>
           <p v-if="preset?.cors === 'unknown'" class="text-xs leading-5 text-muted-foreground">
             This provider hasn't been confirmed to allow browser-origin requests. Use "Test" below —
             if it fails with a connection error, the provider is blocking CORS and needs a proxy.

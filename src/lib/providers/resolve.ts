@@ -43,7 +43,7 @@ export interface OpenCodeModelRef {
 
 /**
  * Local model ids are namespaced "providerID/modelID", so one provider can
- * offer Go, Zen and anything else the local server has configured.
+ * offer Go, OpenCode Models and anything else the local server has configured.
  */
 export function parseOpenCodeModelId(modelId: string): OpenCodeModelRef {
   const slash = modelId.indexOf("/");

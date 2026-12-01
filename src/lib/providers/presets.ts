@@ -9,6 +9,8 @@ export interface ProviderPreset {
   apiKeyUrl?: string;
   /** Shown under the key field when there's something specific to know. */
   note?: string;
+  /** Optional link rendered under the note, e.g. a ready-made proxy. */
+  noteUrl?: string;
   /** Seeds the model picker when discovery is unavailable or fails. */
   suggestedModels?: string[];
   /** False for local servers that accept any key, so the form stops nagging. */
@@ -74,24 +76,26 @@ export const PRESETS: ProviderPreset[] = [
     suggestedModels: [
       "opencode-go/glm-5.3",
       "opencode-go/deepseek-v4.1-flash",
-      "opencode-go/kimi-k2.7-code",
+      "opencode-go/kimi-k3.1-pro",
       "opencode-go/mimo-v2.6-pro",
       "opencode-go/minimax-m3",
     ],
   },
   {
+    // Kept as "opencode" so saved settings and local model ids keep working;
+    // the product itself is now called OpenCode Models (formerly Zen).
     id: "opencode",
-    label: "OpenCode Zen",
+    label: "OpenCode Models",
     protocol: "openai-compatible",
     baseUrl: "https://opencode.ai/inference/openai/v1",
-    apiKeyUrl: "https://opencode.ai/auth",
+    apiKeyUrl: "https://opencode.ai/console/models",
     requiresKey: true,
     cors: "no",
-    note: "OpenCode Zen is pay-as-you-go. Hosted OpenCode sends no CORS headers, so the browser cannot call it directly — point Base URL at a proxy that forwards to https://opencode.ai/inference/openai/v1 (a self-hosted OpenCode with this origin allowed works too). Every text model is translated to Chat Completions by the gateway.",
+    note: "OpenCode Models (formerly OpenCode Zen) is pay-as-you-go. Hosted OpenCode sends no CORS headers, so the browser cannot call it directly — point Base URL at a proxy that forwards to https://opencode.ai/inference/openai/v1 (a self-hosted OpenCode with this origin allowed works too). Every text model is translated to Chat Completions by the gateway.",
     suggestedModels: [
       "deepseek-v4.1-flash",
       "glm-5.3",
-      "kimi-k2.7-code",
+      "kimi-k3.1-pro",
       "minimax-m3",
       "big-pickle",
     ],
@@ -107,7 +111,8 @@ export const PRESETS: ProviderPreset[] = [
     // Go returns 400 MissingSessionID without this; the app fills it with the
     // chat's id so each conversation gets its own routing/cache key.
     sessionHeader: "x-opencode-session",
-    note: "OpenCode Go is the subscription lane and uses a different base URL from Zen. It requires a per-conversation x-opencode-session header, which this app sends automatically. Like Zen, the hosted API sends no CORS headers, so use a proxy or a self-hosted OpenCode that allows this origin.",
+    note: "OpenCode Go is the subscription lane and uses a different base URL from OpenCode Models. It requires a per-conversation x-opencode-session header, which this app sends automatically. Like OpenCode Models, the hosted API sends no CORS headers, so use a proxy or a self-hosted OpenCode that allows this origin.",
+    noteUrl: "https://github.com/Prastavna/opencode-go-proxy",
     suggestedModels: [
       "deepseek-v4.1-flash",
       "deepseek-v4-pro",
