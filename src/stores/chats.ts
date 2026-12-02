@@ -93,13 +93,30 @@ export const useChatsStore = defineStore("chats", () => {
     await persistChat({ ...chat, params });
   }
 
-  async function deleteChat(id: string) {
+  /**
+   * Returns the removed chat and its messages so the sidebar can offer an
+   * undo after the fact instead of a modal confirmation before it.
+   */
+  async function deleteChat(id: string): Promise<{ chat: Chat; messages: Message[] } | null> {
+    const chat = chats.value.find((candidate) => candidate.id === id);
+    if (!chat) return null;
+
+    const removedMessages = await db.listMessages(id);
     await db.deleteChat(id);
-    chats.value = chats.value.filter((chat) => chat.id !== id);
+    chats.value = chats.value.filter((candidate) => candidate.id !== id);
     if (activeId.value === id) {
       activeId.value = null;
       messages.value = [];
     }
+    return { chat, messages: removedMessages };
+  }
+
+  /** Puts a deleted chat back, including its transcript. */
+  async function restoreChat(chat: Chat, restoredMessages: Message[]) {
+    await db.importData([chat], restoredMessages);
+    chats.value = [chat, ...chats.value.filter((candidate) => candidate.id !== chat.id)].sort(
+      (a, b) => b.updatedAt - a.updatedAt,
+    );
   }
 
   async function deleteAll() {
@@ -261,9 +278,21 @@ export const useChatsStore = defineStore("chats", () => {
     await runTurn(chat);
   }
 
-  async function deleteMessage(messageId: string) {
+  async function deleteMessage(messageId: string): Promise<Message | null> {
+    const message = messages.value.find((candidate) => candidate.id === messageId);
+    if (!message) return null;
+
     await db.deleteMessage(messageId);
     messages.value = messages.value.filter((m) => m.id !== messageId);
+    return message;
+  }
+
+  async function restoreMessage(message: Message) {
+    await db.putMessage(message);
+    // The toast outlives navigation. Only splice the transcript that is on
+    // screen; otherwise the message would appear inside a different chat.
+    if (activeId.value !== message.chatId) return;
+    messages.value = [...messages.value, message].sort((a, b) => a.createdAt - b.createdAt);
   }
 
   /** Rewrites a user message and re-runs everything downstream of it. */
@@ -301,11 +330,13 @@ export const useChatsStore = defineStore("chats", () => {
     setChatModel,
     setChatParams,
     deleteChat,
+    restoreChat,
     deleteAll,
     send,
     stop,
     regenerate,
     deleteMessage,
+    restoreMessage,
     editAndResend,
   };
 });

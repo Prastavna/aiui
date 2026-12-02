@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
 import { useRoute } from "vue-router";
 import Sidebar from "@/components/Sidebar.vue";
+import ToastHost from "@/components/ui/ToastHost.vue";
+import { activeToast, runToastAction } from "@/lib/toast";
 import { useChatsStore } from "@/stores/chats";
 import { useSettingsStore } from "@/stores/settings";
 
@@ -9,6 +11,17 @@ import { useSettingsStore } from "@/stores/settings";
 useSettingsStore();
 const chatsStore = useChatsStore();
 const route = useRoute();
+
+/** The tab strip should name the conversation, not just the app. */
+const pageTitle = computed(() => {
+  if (route.path.startsWith("/settings")) return "Settings — aiui";
+  const chat = chatsStore.activeChat;
+  return chat ? `${chat.title} — aiui` : "aiui — private AI chat";
+});
+
+watchEffect(() => {
+  document.title = pageTitle.value;
+});
 
 const sidebarOpen = ref(false);
 
@@ -42,8 +55,23 @@ watch(
   },
 );
 
+function isEditable(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+  );
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (event.key === "Escape" && sidebarOpen.value) sidebarOpen.value = false;
+
+  // Cmd/Ctrl+Z reaches the toast's undo from anywhere that isn't a text field.
+  const undoChord =
+    (event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "z";
+  if (undoChord && activeToast.value?.action && !isEditable(event.target)) {
+    event.preventDefault();
+    void runToastAction();
+  }
 }
 
 function focusMain() {
@@ -109,4 +137,6 @@ onUnmounted(() => {
       </RouterView>
     </main>
   </div>
+
+  <ToastHost />
 </template>

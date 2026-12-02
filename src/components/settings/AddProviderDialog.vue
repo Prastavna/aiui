@@ -75,7 +75,7 @@ function add(preset: ProviderPreset) {
         v-for="preset in filtered"
         :key="preset.id"
         type="button"
-        class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/20"
+        class="group flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/20"
         @click="add(preset)"
       >
         <span
@@ -89,7 +89,7 @@ function add(preset: ProviderPreset) {
             <span class="truncate text-sm font-medium">{{ preset.label }}</span>
             <span
               v-if="SUGGESTED.has(preset.id)"
-              class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-muted-foreground uppercase"
+              class="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-muted-foreground uppercase"
             >
               Suggested
             </span>

@@ -206,6 +206,7 @@ const sectionLinkClass = (id: string) =>
     <Button
       variant="ghost"
       size="icon-sm"
+      class="size-11 sm:size-9"
       aria-label="Back to chat"
       title="Back to chat"
       @click="router.push('/')"

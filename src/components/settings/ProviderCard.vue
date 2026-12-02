@@ -213,7 +213,7 @@ function remove() {
         @click="expanded = !expanded"
       >
         <span
-          class="grid size-10 shrink-0 place-items-center rounded-xl border border-border bg-muted/50 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+          class="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-muted/50 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
           aria-hidden="true"
         >
           {{ initials }}

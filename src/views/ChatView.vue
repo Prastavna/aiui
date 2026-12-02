@@ -6,7 +6,7 @@ import {
   Lightbulb,
   Mail,
   Menu,
-  PanelRightOpen,
+  SlidersHorizontal,
   SquarePen,
 } from "lucide-vue-next";
 import { computed, nextTick, ref, watch } from "vue";
@@ -18,6 +18,7 @@ import ModelPicker from "@/components/chat/ModelPicker.vue";
 import ParamsPanel from "@/components/chat/ParamsPanel.vue";
 import Button from "@/components/ui/Button.vue";
 import { describeNoModels } from "@/lib/providers/availability";
+import { showToast } from "@/lib/toast";
 import type { Attachment, ModelRef } from "@/lib/types";
 import { useChatsStore } from "@/stores/chats";
 import { useProvidersStore } from "@/stores/providers";
@@ -32,8 +33,20 @@ const providersStore = useProvidersStore();
 const settingsStore = useSettingsStore();
 
 const scroller = ref<HTMLElement | null>(null);
-const composer = ref<{ fill: (text: string) => void } | null>(null);
+const composer = ref<{ fill: (text: string) => void; focus: () => void } | null>(null);
 const paramsOpen = ref(false);
+
+/**
+ * Reading pulls the eye to the thread, writing to the composer. On desktop the
+ * composer is one click away otherwise; on phones focusing it would raise the
+ * keyboard and cover the messages.
+ */
+function focusComposerOnDesktop() {
+  if (window.matchMedia("(min-width: 768px) and (pointer: fine)").matches) {
+    composer.value?.focus();
+  }
+}
+
 /** Cleared whenever the user scrolls away, so streaming doesn't yank them back. */
 const pinnedToBottom = ref(true);
 
@@ -100,6 +113,7 @@ watch(
     }
     await nextTick();
     scrollToBottom("auto");
+    focusComposerOnDesktop();
   },
   { immediate: true },
 );
@@ -137,6 +151,15 @@ async function onSend(text: string, attachments: Attachment[]) {
   }
 }
 
+async function onDeleteMessage(id: string) {
+  const message = await chatsStore.deleteMessage(id);
+  if (!message) return;
+  showToast("Message deleted", {
+    label: "Undo",
+    run: () => chatsStore.restoreMessage(message),
+  });
+}
+
 async function onModelChange(model: ModelRef) {
   if (chatsStore.activeChat) {
     await chatsStore.setChatModel(chatsStore.activeChat.id, model);
@@ -159,7 +182,7 @@ async function newChat() {
       data-sidebar-toggle
       variant="ghost"
       size="icon-sm"
-      class="md:hidden"
+      class="size-11 md:hidden"
       aria-label="Open chat history"
       @click="$emit('toggle-sidebar')"
     >
@@ -176,6 +199,7 @@ async function newChat() {
       <Button
         variant="ghost"
         size="icon-sm"
+        class="size-11 md:size-9"
         title="New chat"
         aria-label="New chat"
         @click="newChat"
@@ -185,12 +209,13 @@ async function newChat() {
       <Button
         variant="ghost"
         size="icon-sm"
+        class="size-11 md:size-9"
         title="Chat settings"
         aria-label="Chat settings"
         :disabled="!chatsStore.activeChat"
         @click="paramsOpen = true"
       >
-        <PanelRightOpen class="size-4" />
+        <SlidersHorizontal class="size-4" />
       </Button>
     </div>
   </header>
@@ -287,7 +312,7 @@ async function newChat() {
           :message="message"
           :streaming="chatsStore.streamingMessageId === message.id"
           @regenerate="chatsStore.regenerate"
-          @delete="chatsStore.deleteMessage"
+          @delete="onDeleteMessage"
           @edit="chatsStore.editAndResend"
         />
 
@@ -304,7 +329,7 @@ async function newChat() {
       <button
         v-if="!pinnedToBottom"
         type="button"
-        class="absolute right-4 bottom-4 z-10 flex size-10 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-md transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/25 sm:right-6"
+        class="absolute right-4 bottom-4 z-10 flex size-10 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground shadow-md transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/25 sm:right-6"
         aria-label="Jump to latest message"
         @click="scrollToBottom()"
       >

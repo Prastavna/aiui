@@ -4,6 +4,7 @@ import {
   MessageSquarePlus,
   Moon,
   MoreHorizontal,
+  Pencil,
   Search,
   Settings,
   Sun,
@@ -15,6 +16,7 @@ import { useRoute, useRouter } from "vue-router";
 import BrandMark from "@/components/BrandMark.vue";
 import Button from "@/components/ui/Button.vue";
 import { searchChats } from "@/lib/db";
+import { showToast } from "@/lib/toast";
 import type { Chat } from "@/lib/types";
 import { cn, relativeBucket } from "@/lib/utils";
 import { useChatsStore } from "@/stores/chats";
@@ -109,8 +111,20 @@ async function commitRename() {
 
 async function remove(id: string) {
   menuOpenId.value = null;
-  await chatsStore.deleteChat(id);
-  if (route.params.id === id) await router.push("/");
+  const wasActive = route.params.id === id;
+  const removed = await chatsStore.deleteChat(id);
+  if (!removed) return;
+
+  if (wasActive) await router.push("/");
+
+  showToast("Chat deleted", {
+    label: "Undo",
+    run: async () => {
+      await chatsStore.restoreChat(removed.chat, removed.messages);
+      // Only jump back into a conversation the user was reading.
+      if (wasActive) await router.push(`/chat/${removed.chat.id}`);
+    },
+  });
 }
 </script>
 
@@ -135,7 +149,7 @@ async function remove(id: string) {
         aria-label="aiui home"
         @click="emit('navigate')"
       >
-        <BrandMark class="size-8 rounded-[10px]" />
+        <BrandMark class="size-8" />
         <span class="min-w-0">
           <span class="block truncate text-[15px] leading-tight font-semibold tracking-tight">
             aiui
@@ -148,7 +162,7 @@ async function remove(id: string) {
         data-sidebar-close
         variant="ghost"
         size="icon-sm"
-        class="md:hidden"
+        class="size-11 md:hidden"
         aria-label="Close sidebar"
         @click="emit('close')"
       >
@@ -234,10 +248,16 @@ async function remove(id: string) {
             </span>
           </button>
 
-          <div v-if="renamingId !== chat.id" class="absolute top-1/2 right-1 -translate-y-1/2">
+          <!-- z-index lives here so the translated wrapper cannot trap the menu
+               beneath the chat rows that follow it. -->
+          <div
+            v-if="renamingId !== chat.id"
+            class="absolute top-1/2 right-1 z-20 -translate-y-1/2"
+            @keydown.esc.stop="menuOpenId = null"
+          >
             <button
               type="button"
-              class="flex size-9 items-center justify-center rounded-md opacity-100 transition-opacity outline-none focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/30 can-hover:opacity-0 can-hover:group-hover:opacity-100"
+              class="flex size-10 items-center justify-center rounded-md opacity-100 transition-opacity outline-none focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/30 can-hover:opacity-0 can-hover:group-hover:opacity-100"
               :class="route.params.id === chat.id ? 'hover:bg-background/15' : 'hover:bg-accent'"
               :aria-label="`Actions for ${chat.title}`"
               :aria-expanded="menuOpenId === chat.id"
@@ -254,13 +274,14 @@ async function remove(id: string) {
             />
             <div
               v-if="menuOpenId === chat.id"
-              class="absolute top-9 right-0 z-20 w-40 overflow-hidden rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+              class="absolute top-9 right-0 z-30 w-40 overflow-hidden rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg"
             >
               <button
                 type="button"
-                class="flex min-h-9 w-full items-center rounded-md px-2.5 text-left text-sm transition-colors hover:bg-accent"
+                class="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors hover:bg-accent"
                 @click.stop="startRename(chat)"
               >
+                <Pencil class="size-3.5" />
                 Rename
               </button>
               <button

@@ -156,9 +156,8 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-/** Used by the empty-state starter cards to drop a prompt in and focus it. */
-async function fill(prompt: string) {
-  text.value = prompt;
+/** Puts the caret at the end, ready to type. */
+async function focus() {
   await nextTick();
   const element = textarea.value;
   if (!element) return;
@@ -166,7 +165,13 @@ async function fill(prompt: string) {
   element.setSelectionRange(element.value.length, element.value.length);
 }
 
-defineExpose({ fill });
+/** Used by the empty-state starter cards to drop a prompt in and focus it. */
+async function fill(prompt: string) {
+  text.value = prompt;
+  await focus();
+}
+
+defineExpose({ fill, focus });
 </script>
 
 <template>
@@ -195,7 +200,7 @@ defineExpose({ fill });
             </span>
             <button
               type="button"
-              class="absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition-colors hover:text-foreground"
+              class="absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:text-foreground"
               aria-label="Remove attachment"
               @click="removeAttachment(attachment.id)"
             >
@@ -208,7 +213,8 @@ defineExpose({ fill });
           <Button
             variant="ghost"
             size="icon-sm"
-            class="size-10 rounded-full text-muted-foreground hover:text-foreground"
+            class="size-10 rounded-lg text-muted-foreground hover:text-foreground disabled:opacity-40"
+            :disabled="disabled"
             title="Attach files"
             aria-label="Attach files"
             @click="fileInput?.click()"
@@ -239,7 +245,7 @@ defineExpose({ fill });
             v-if="streaming"
             size="icon-sm"
             variant="secondary"
-            class="size-10 rounded-full"
+            class="size-10 rounded-lg"
             title="Stop generating"
             aria-label="Stop generating"
             @click="emit('stop')"
@@ -249,7 +255,7 @@ defineExpose({ fill });
           <Button
             v-else
             size="icon-sm"
-            class="size-10 rounded-full"
+            class="size-10 rounded-lg"
             :disabled="!canSend"
             title="Send message"
             aria-label="Send message"

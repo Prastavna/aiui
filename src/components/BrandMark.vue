@@ -9,7 +9,7 @@ const props = defineProps<{ class?: string }>();
   <span
     :class="
       cn(
-        'grid size-9 shrink-0 place-items-center rounded-[11px] bg-foreground text-background shadow-xs',
+        'grid size-9 shrink-0 place-items-center rounded-lg bg-foreground text-background shadow-xs',
         props.class,
       )
     "

@@ -135,7 +135,7 @@ async function copy() {
       <template v-else>
         <div
           v-if="isUser"
-          class="rounded-2xl rounded-br-md bg-bubble px-4 py-2.5 text-[0.9375rem] leading-7 whitespace-pre-wrap text-bubble-foreground shadow-xs"
+          class="rounded-2xl rounded-br-sm bg-bubble px-4 py-2.5 text-[0.9375rem] leading-7 whitespace-pre-wrap text-bubble-foreground shadow-xs"
         >
           {{ message.content }}
         </div>
@@ -157,7 +157,7 @@ async function copy() {
           <button
             v-if="message.reasoning"
             type="button"
-            class="mb-2 inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/25"
+            class="mb-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/25"
             :aria-expanded="showReasoning"
             @click="showReasoning = !showReasoning"
           >
@@ -256,7 +256,7 @@ async function copy() {
           <Trash2 class="size-3.5" />
         </Button>
 
-        <span class="ml-1.5 text-[11px] text-muted-foreground">{{ timestamp }}</span>
+        <span v-if="isUser" class="ml-1.5 text-[11px] text-muted-foreground">{{ timestamp }}</span>
       </div>
     </div>
   </div>
