@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { ArrowUp, Paperclip, Square, X } from "lucide-vue-next";
-import { computed, nextTick, onUnmounted, ref, watch } from "vue";
+import { ArrowUp, Mic, Paperclip, Square, X } from "lucide-vue-next";
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from "vue";
 import Button from "@/components/ui/Button.vue";
+import {
+  type DictationHandle,
+  insertTranscript,
+  isSpeechSupported,
+  startDictation,
+} from "@/lib/speech";
+import { showToast } from "@/lib/toast";
 import type { Attachment } from "@/lib/types";
 import { formatBytes, uid } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/settings";
@@ -24,6 +31,12 @@ const attachments = ref<Attachment[]>([]);
 const textarea = ref<HTMLTextAreaElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 const dragging = ref(false);
+
+/** Browser dictation state; the handle is null whenever nothing is listening. */
+const dictation = shallowRef<DictationHandle | null>(null);
+const listening = ref(false);
+const interim = ref("");
+const speechSupported = isSpeechSupported();
 
 /** Text files above this are almost certainly not meant to be pasted inline. */
 const MAX_TEXT_BYTES = 512 * 1024;
@@ -64,6 +77,15 @@ watch(
 );
 
 onUnmounted(revokePreviews);
+
+// A hidden tab or a disabled composer should never keep the microphone open.
+watch(
+  () => props.disabled || props.streaming,
+  (blocked) => {
+    if (blocked) dictation.value?.abort();
+  },
+);
+onUnmounted(() => dictation.value?.abort());
 
 // Grow the textarea with its content, capped so the message list keeps room.
 watch(text, async () => {
@@ -137,8 +159,62 @@ function removeAttachment(id: string) {
   attachments.value = attachments.value.filter((attachment) => attachment.id !== id);
 }
 
+/** Drops a finished phrase in at the caret, spaced away from surrounding text. */
+function insertSpeech(transcript: string) {
+  const element = textarea.value;
+  const start = element ? element.selectionStart : text.value.length;
+  const end = element ? element.selectionEnd : text.value.length;
+  const result = insertTranscript(text.value, transcript, start, end);
+  if (result.value === text.value) return;
+
+  const hadFocus = element !== null && document.activeElement === element;
+  text.value = result.value;
+  // Restore the caret without focusing: on touch devices, focusing would pop
+  // the keyboard up while the user is still dictating.
+  void nextTick(() => {
+    if (!element) return;
+    if (hadFocus) element.focus();
+    element.setSelectionRange(result.caret, result.caret);
+  });
+}
+
+function toggleDictation() {
+  if (dictation.value) {
+    dictation.value.stop();
+    return;
+  }
+  if (props.disabled) return;
+
+  const handle = startDictation({
+    onStart: () => {
+      listening.value = true;
+    },
+    onInterim: (value) => {
+      interim.value = value;
+    },
+    onFinal: insertSpeech,
+    onError: (message) => showToast(message),
+    onEnd: () => {
+      dictation.value = null;
+      listening.value = false;
+      interim.value = "";
+    },
+  });
+
+  if (!handle) {
+    showToast("Voice input isn't supported in this browser.");
+    return;
+  }
+  dictation.value = handle;
+  // Respond to the tap immediately; the browser may still be asking for mic
+  // permission before onstart fires.
+  listening.value = true;
+}
+
 function submit() {
   if (!canSend.value) return;
+  // Words still being recognised belong to the draft that's now leaving.
+  dictation.value?.abort();
   emit("send", text.value, attachments.value);
   text.value = "";
   attachments.value = [];
@@ -223,6 +299,25 @@ defineExpose({ fill, focus });
           </Button>
           <input ref="fileInput" type="file" multiple class="hidden" @change="onFilePicked" />
 
+          <Button
+            v-if="speechSupported"
+            variant="ghost"
+            size="icon-sm"
+            class="size-10 rounded-lg text-muted-foreground hover:text-foreground disabled:opacity-40"
+            :class="
+              listening
+                ? 'bg-destructive/10 text-destructive ring-1 ring-destructive/30 hover:bg-destructive/15 hover:text-destructive'
+                : undefined
+            "
+            :disabled="disabled"
+            :aria-pressed="listening"
+            :title="listening ? 'Stop voice input' : 'Start voice input'"
+            :aria-label="listening ? 'Stop voice input' : 'Start voice input'"
+            @click="toggleDictation"
+          >
+            <Mic class="size-4" />
+          </Button>
+
           <textarea
             ref="textarea"
             v-model="text"
@@ -263,6 +358,18 @@ defineExpose({ fill, focus });
           >
             <ArrowUp class="size-4" />
           </Button>
+        </div>
+
+        <div
+          v-if="listening"
+          class="flex items-center gap-2 border-t border-border/60 px-3 py-2 text-xs text-muted-foreground"
+        >
+          <span
+            class="size-1.5 shrink-0 animate-pulse rounded-full bg-destructive"
+            aria-hidden="true"
+          />
+          <span class="line-clamp-2 min-w-0" aria-hidden="true">{{ interim || "Listening…" }}</span>
+          <span class="sr-only" role="status" aria-live="polite">Listening for voice input</span>
         </div>
       </div>
 

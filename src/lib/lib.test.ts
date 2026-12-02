@@ -11,6 +11,7 @@ import {
   parseOpenCodeModelId,
   resolveModel,
 } from "./providers/resolve";
+import { describeSpeechError, insertTranscript, isSpeechSupported } from "./speech";
 import type { Message, ProviderConfig } from "./types";
 
 function rows(...pairs: [string, string][]): HeaderRow[] {
@@ -403,6 +404,59 @@ describe("duplicateHeaderNames", () => {
 
   it("ignores blank rows", () => {
     expect(duplicateHeaderNames(rows(["", "1"], ["", "2"]))).toEqual([]);
+  });
+});
+
+describe("insertTranscript", () => {
+  it("inserts into an empty composer", () => {
+    expect(insertTranscript("", "hello there", 0, 0)).toEqual({
+      value: "hello there",
+      caret: 11,
+    });
+  });
+
+  it("adds a space when the caret follows a word", () => {
+    expect(insertTranscript("Ask me", "anything", 6, 6)).toEqual({
+      value: "Ask me anything",
+      caret: 15,
+    });
+  });
+
+  it("does not add a space next to existing whitespace or punctuation", () => {
+    expect(insertTranscript("One. ", "Two", 5, 5)).toEqual({ value: "One. Two", caret: 8 });
+    expect(insertTranscript("Done.", "next", 0, 0)).toEqual({ value: "next Done.", caret: 5 });
+  });
+
+  it("replaces a selection instead of duplicating it", () => {
+    expect(insertTranscript("hello world", "there", 6, 11)).toEqual({
+      value: "hello there",
+      caret: 11,
+    });
+  });
+
+  it("collapses whitespace inside a phrase", () => {
+    expect(insertTranscript("", "  hello   world ", 0, 0).value).toBe("hello world");
+  });
+
+  it("ignores an empty transcript", () => {
+    expect(insertTranscript("keep", "   ", 4, 4)).toEqual({ value: "keep", caret: 4 });
+  });
+});
+
+describe("describeSpeechError", () => {
+  it("explains a blocked microphone", () => {
+    expect(describeSpeechError("not-allowed")).toContain("Microphone access");
+  });
+
+  it("stays quiet for pauses and our own stops", () => {
+    expect(describeSpeechError("no-speech")).toBeNull();
+    expect(describeSpeechError("aborted")).toBeNull();
+  });
+});
+
+describe("isSpeechSupported", () => {
+  it("is false without a browser recognition API", () => {
+    expect(isSpeechSupported()).toBe(false);
   });
 });
 

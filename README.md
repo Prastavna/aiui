@@ -36,6 +36,21 @@ interface and local history still work; provider requests still need the network
 Dev deliberately does not register the worker, so HMR is never served from a
 stale cache. Use `vp run build` plus `vp preview` to exercise the PWA locally.
 
+## Voice input
+
+The microphone button in the composer dictates into the message box using the
+browser's Web Speech API. There is no extra setup and no API key: the browser
+handles recognition and returns text, so no audio passes through this app's
+code. Chrome, Edge and Safari support it; Firefox doesn't expose the API, so
+the button stays hidden there.
+
+Recognition needs a secure context — `localhost`, `vp preview`, or an HTTPS
+deployment — so it won't appear on a plain-HTTP LAN address. Audio is processed
+by the browser vendor's speech service, which is worth knowing before dictating
+anything sensitive. Tap the mic to start and tap again to stop; it keeps
+listening across pauses. Interim text shows under the input, and finished
+phrases are inserted at the caret.
+
 ## Providers
 
 Every provider funnels through one of five wire protocols, chosen per provider
@@ -114,6 +129,7 @@ src/
     types.ts              shared domain types
     db.ts                 IndexedDB: chats, messages, attachment blobs, search
     storage.ts            localStorage: settings and provider configs
+    speech.ts             browser dictation (Web Speech API) wrapper
     chat-engine.ts        message → AI SDK conversion, streaming
     markdown.ts           markdown-it + Shiki, sanitized rendering
     providers/
