@@ -17,6 +17,25 @@ vp run build  # production build to dist/
 The build is a static bundle using hash routing, so `dist/` can be served from
 any static host or opened directly.
 
+## Installable app (PWA)
+
+A production build is installable from any HTTPS host (or `localhost` via
+`vp preview`). The build emits a web app manifest, PNG/SVG icons, and a service
+worker that precaches the app shell and every hashed asset. Offline, the
+interface and local history still work; provider requests still need the network.
+
+- `public/manifest.json` — app name, colours, icons, and New chat/Settings shortcuts.
+- `public/sw.js` — cache-first static assets, network-first navigation, and an
+  offline fallback to the cached shell.
+- `vite.config.ts` — stamps the service worker with Vite's asset manifest and a
+  content-derived cache version. Public-file changes also produce a new worker.
+- `src/lib/pwa.ts` — registers the worker in production only. A newly installed
+  worker waits; the app shows a “new version available” toast instead of
+  interrupting an open conversation.
+
+Dev deliberately does not register the worker, so HMR is never served from a
+stale cache. Use `vp run build` plus `vp preview` to exercise the PWA locally.
+
 ## Providers
 
 Every provider funnels through one of five wire protocols, chosen per provider
