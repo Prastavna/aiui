@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
   defaultModel: null,
   fallbackModel: null,
+  savedPrompts: [],
   defaults: {
     temperature: null,
     maxOutputTokens: null,
@@ -52,6 +53,9 @@ export function loadSettings(): AppSettings {
     ...DEFAULT_SETTINGS,
     ...stored,
     defaults: { ...DEFAULT_SETTINGS.defaults, ...stored.defaults },
+    savedPrompts: Array.isArray(stored.savedPrompts)
+      ? stored.savedPrompts
+      : DEFAULT_SETTINGS.savedPrompts,
   };
 }
 

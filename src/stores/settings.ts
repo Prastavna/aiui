@@ -1,7 +1,8 @@
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "@/lib/storage";
-import type { AppSettings, GenerationParams, ModelRef } from "@/lib/types";
+import type { AppSettings, GenerationParams, ModelRef, SavedPrompt } from "@/lib/types";
+import { uid } from "@/lib/utils";
 
 export const useSettingsStore = defineStore("settings", () => {
   const settings = ref<AppSettings>(loadSettings());
@@ -51,12 +52,37 @@ export const useSettingsStore = defineStore("settings", () => {
     settings.value.defaults = { ...settings.value.defaults, ...patch };
   }
 
+  function addPrompt(title: string, prompt: string) {
+    const text = prompt.trim();
+    if (!text) return;
+    settings.value.savedPrompts = [
+      ...settings.value.savedPrompts,
+      { id: uid(), title: title.trim() || "Untitled prompt", prompt: text },
+    ];
+  }
+
+  function updatePrompt(id: string, patch: Partial<Omit<SavedPrompt, "id">>) {
+    settings.value.savedPrompts = settings.value.savedPrompts.map((saved) =>
+      saved.id === id ? { ...saved, ...patch } : saved,
+    );
+  }
+
+  function removePrompt(id: string) {
+    settings.value.savedPrompts = settings.value.savedPrompts.filter((saved) => saved.id !== id);
+  }
+
   function reset() {
     settings.value = structuredClone(DEFAULT_SETTINGS);
   }
 
   function replace(next: AppSettings) {
-    settings.value = { ...DEFAULT_SETTINGS, ...next };
+    settings.value = {
+      ...DEFAULT_SETTINGS,
+      ...next,
+      savedPrompts: Array.isArray(next.savedPrompts)
+        ? next.savedPrompts
+        : DEFAULT_SETTINGS.savedPrompts,
+    };
   }
 
   return {
@@ -67,6 +93,9 @@ export const useSettingsStore = defineStore("settings", () => {
     setDefaultModel,
     setFallbackModel,
     updateDefaults,
+    addPrompt,
+    updatePrompt,
+    removePrompt,
     reset,
     replace,
   };

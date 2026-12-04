@@ -116,12 +116,20 @@ export interface Chat {
   pinned?: boolean;
 }
 
+/** A reusable prompt, inserted into the composer rather than sent directly. */
+export interface SavedPrompt {
+  id: string;
+  title: string;
+  prompt: string;
+}
+
 export interface AppSettings {
   theme: "light" | "dark" | "system";
   defaultModel: ModelRef | null;
   /** Retried once when the selected model fails before producing any text. */
   fallbackModel: ModelRef | null;
   defaults: GenerationParams;
+  savedPrompts: SavedPrompt[];
   sendOnEnter: boolean;
   /** Number of prior messages sent as context; 0 means the whole chat. */
   contextLimit: number;

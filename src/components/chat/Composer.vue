@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ArrowUp, Mic, Paperclip, Square, X } from "lucide-vue-next";
+import { ArrowUp, BookMarked, Mic, Paperclip, Settings2, Square, X } from "lucide-vue-next";
+import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from "reka-ui";
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from "vue";
+import { useRouter } from "vue-router";
 import Button from "@/components/ui/Button.vue";
 import { classifyAttachment, unsupportedAttachmentReason } from "@/lib/attachments";
 import { readDraft, writeDraft } from "@/lib/drafts";
@@ -29,6 +31,10 @@ const emit = defineEmits<{
 }>();
 
 const settingsStore = useSettingsStore();
+const router = useRouter();
+
+const savedPrompts = computed(() => settingsStore.settings.savedPrompts);
+const promptsOpen = ref(false);
 
 const text = ref("");
 const attachments = ref<Attachment[]>([]);
@@ -214,12 +220,12 @@ function removeAttachment(id: string) {
   attachments.value = attachments.value.filter((attachment) => attachment.id !== id);
 }
 
-/** Drops a finished phrase in at the caret, spaced away from surrounding text. */
-function insertSpeech(transcript: string) {
+/** Drops text in at the caret, spaced away from surrounding text. */
+function insertAtCaret(value: string) {
   const element = textarea.value;
   const start = element ? element.selectionStart : text.value.length;
   const end = element ? element.selectionEnd : text.value.length;
-  const result = insertTranscript(text.value, transcript, start, end);
+  const result = insertTranscript(text.value, value, start, end);
   if (result.value === text.value) return;
 
   const hadFocus = element !== null && document.activeElement === element;
@@ -231,6 +237,20 @@ function insertSpeech(transcript: string) {
     if (hadFocus) element.focus();
     element.setSelectionRange(result.caret, result.caret);
   });
+}
+
+function insertSpeech(transcript: string) {
+  insertAtCaret(transcript);
+}
+
+function insertPrompt(prompt: string) {
+  promptsOpen.value = false;
+  insertAtCaret(prompt);
+}
+
+async function managePrompts() {
+  promptsOpen.value = false;
+  await router.push("/settings");
 }
 
 function toggleDictation() {
@@ -374,6 +394,56 @@ defineExpose({ fill, focus });
           >
             <Mic class="size-4" />
           </Button>
+
+          <PopoverRoot v-if="savedPrompts.length" v-model:open="promptsOpen">
+            <PopoverAnchor as-child>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="size-10 rounded-lg text-muted-foreground hover:text-foreground"
+                title="Insert a saved prompt"
+                aria-label="Insert a saved prompt"
+              >
+                <BookMarked class="size-4" />
+              </Button>
+            </PopoverAnchor>
+            <PopoverPortal>
+              <PopoverContent
+                side="top"
+                align="start"
+                :side-offset="8"
+                class="z-50 w-72 overflow-hidden rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
+              >
+                <p
+                  class="px-2.5 pt-1.5 pb-1 text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase"
+                >
+                  Saved prompts
+                </p>
+                <button
+                  v-for="prompt in savedPrompts"
+                  :key="prompt.id"
+                  type="button"
+                  class="flex w-full flex-col gap-0.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent"
+                  @click="insertPrompt(prompt.prompt)"
+                >
+                  <span class="text-sm font-medium">{{ prompt.title }}</span>
+                  <span class="line-clamp-2 text-xs whitespace-pre-wrap text-muted-foreground">
+                    {{ prompt.prompt }}
+                  </span>
+                </button>
+                <div class="mt-1 border-t border-border pt-1">
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    @click="managePrompts"
+                  >
+                    <Settings2 class="size-3.5" />
+                    Manage prompts
+                  </button>
+                </div>
+              </PopoverContent>
+            </PopoverPortal>
+          </PopoverRoot>
 
           <textarea
             ref="textarea"

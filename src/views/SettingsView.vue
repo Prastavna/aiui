@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronDown, Download, Lock, Plus, Upload } from "lucide-vue-next";
+import { ArrowLeft, ChevronDown, Download, Lock, Plus, Trash2, Upload } from "lucide-vue-next";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import ModelPicker from "@/components/chat/ModelPicker.vue";
@@ -36,9 +36,20 @@ const dataStatus = ref<string | null>(null);
 const sections = [
   { id: "providers", label: "Providers" },
   { id: "defaults", label: "Defaults" },
+  { id: "prompts", label: "Prompts" },
   { id: "appearance", label: "Appearance" },
   { id: "data", label: "Data" },
 ];
+
+const promptTitle = ref("");
+const promptText = ref("");
+
+function addSavedPrompt() {
+  if (!promptText.value.trim()) return;
+  settingsStore.addPrompt(promptTitle.value, promptText.value);
+  promptTitle.value = "";
+  promptText.value = "";
+}
 
 const providerCount = computed(() => providersStore.providers.length);
 const modelCount = computed(() =>
@@ -452,6 +463,79 @@ const sectionLinkClass = (id: string) =>
                   Optional. Powers the context-budget meter in chat settings; 0 hides it.
                 </p>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Prompts -->
+        <section id="prompts" class="scroll-mt-16">
+          <div>
+            <h2 class="text-base font-semibold tracking-tight">Prompts</h2>
+            <p class="mt-1 text-sm leading-6 text-muted-foreground">
+              Reusable prompts available from the composer. They are inserted as text, so you can
+              edit them before sending.
+            </p>
+          </div>
+
+          <div
+            class="mt-4 flex flex-col gap-4 rounded-xl border border-border bg-card p-4 shadow-xs"
+          >
+            <div class="flex flex-col gap-2">
+              <Input
+                v-model="promptTitle"
+                placeholder="Title, e.g. Code review"
+                aria-label="New prompt title"
+              />
+              <Textarea
+                v-model="promptText"
+                :rows="2"
+                placeholder="Prompt text…"
+                aria-label="New prompt text"
+              />
+              <div class="flex justify-end">
+                <Button :disabled="!promptText.trim()" @click="addSavedPrompt">
+                  <Plus class="size-4" />
+                  Add prompt
+                </Button>
+              </div>
+            </div>
+
+            <p
+              v-if="!settingsStore.settings.savedPrompts.length"
+              class="rounded-lg border border-dashed border-input px-3 py-6 text-center text-xs text-muted-foreground"
+            >
+              No saved prompts yet. Add one to make it available in the composer.
+            </p>
+
+            <div
+              v-for="prompt in settingsStore.settings.savedPrompts"
+              :key="prompt.id"
+              class="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 p-3"
+            >
+              <div class="flex items-center gap-2">
+                <Input
+                  :model-value="prompt.title"
+                  aria-label="Prompt title"
+                  class="flex-1"
+                  @update:model-value="settingsStore.updatePrompt(prompt.id, { title: $event })"
+                />
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  class="text-muted-foreground hover:text-destructive"
+                  :aria-label="`Delete ${prompt.title}`"
+                  title="Delete prompt"
+                  @click="settingsStore.removePrompt(prompt.id)"
+                >
+                  <Trash2 class="size-4" />
+                </Button>
+              </div>
+              <Textarea
+                :model-value="prompt.prompt"
+                :rows="2"
+                aria-label="Prompt text"
+                @update:model-value="settingsStore.updatePrompt(prompt.id, { prompt: $event })"
+              />
             </div>
           </div>
         </section>
