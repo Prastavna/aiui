@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import {
   ArrowDown,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Command,
   FileText,
   Lightbulb,
   Mail,
   Menu,
+  Search,
   SlidersHorizontal,
   SquarePen,
+  X,
 } from "lucide-vue-next";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import BrandMark from "@/components/BrandMark.vue";
 import Composer from "@/components/chat/Composer.vue";
@@ -37,6 +41,13 @@ const settingsStore = useSettingsStore();
 const scroller = ref<HTMLElement | null>(null);
 const composer = ref<{ fill: (text: string) => void; focus: () => void } | null>(null);
 const paramsOpen = ref(false);
+
+/** In-conversation find, separate from the sidebar's history search. */
+const findOpen = ref(false);
+const findQuery = ref("");
+const findInput = ref<HTMLInputElement | null>(null);
+const findIndex = ref(0);
+const highlightedId = ref<string | null>(null);
 
 /**
  * Reading pulls the eye to the thread, writing to the composer. On desktop the
@@ -108,6 +119,7 @@ watch(
   () => route.params.id,
   async (id) => {
     paramsOpen.value = false;
+    closeFind();
     if (typeof id === "string") await chatsStore.openChat(id);
     else {
       chatsStore.activeId = null;
@@ -142,6 +154,85 @@ function onScroll() {
   const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
   pinnedToBottom.value = distance < 80;
 }
+
+const findMatches = computed(() => {
+  const needle = findQuery.value.trim().toLowerCase();
+  if (!needle) return [];
+  return chatsStore.messages
+    .filter((message) => message.content.toLowerCase().includes(needle))
+    .map((message) => message.id);
+});
+
+const findPosition = computed(() => (findMatches.value.length ? findIndex.value + 1 : 0));
+
+function scrollToMessage(id: string | null) {
+  if (!id) return;
+  void nextTick(() => {
+    scroller.value
+      ?.querySelector(`[data-message-id="${CSS.escape(id)}"]`)
+      ?.scrollIntoView({ block: "center", behavior: "smooth" });
+  });
+}
+
+async function openFind() {
+  findOpen.value = true;
+  await nextTick();
+  findInput.value?.focus();
+  findInput.value?.select();
+
+  const id = findMatches.value[0] ?? null;
+  highlightedId.value = id;
+  scrollToMessage(id);
+}
+
+function closeFind() {
+  findOpen.value = false;
+  findQuery.value = "";
+  findIndex.value = 0;
+  highlightedId.value = null;
+}
+
+function stepFind(delta: number) {
+  const count = findMatches.value.length;
+  if (!count) return;
+  findIndex.value = (findIndex.value + delta + count) % count;
+  const id = findMatches.value[findIndex.value] ?? null;
+  highlightedId.value = id;
+  scrollToMessage(id);
+}
+
+watch(findQuery, () => {
+  findIndex.value = 0;
+  const id = findMatches.value[0] ?? null;
+  highlightedId.value = findOpen.value ? id : null;
+  if (findOpen.value) scrollToMessage(id);
+});
+
+// Streaming can add a match while the bar is open; keep the cursor in range.
+watch(findMatches, (matches) => {
+  if (!matches.length) {
+    findIndex.value = 0;
+    highlightedId.value = null;
+    return;
+  }
+  if (findIndex.value >= matches.length) findIndex.value = matches.length - 1;
+  if (findOpen.value) highlightedId.value = matches[findIndex.value] ?? null;
+});
+
+function onWindowKeydown(event: KeyboardEvent) {
+  const modifier = event.metaKey || event.ctrlKey;
+  if (!modifier || event.shiftKey || event.key.toLowerCase() !== "f") return;
+  event.preventDefault();
+  if (findOpen.value) {
+    findInput.value?.focus();
+    findInput.value?.select();
+  } else {
+    void openFind();
+  }
+}
+
+onMounted(() => window.addEventListener("keydown", onWindowKeydown));
+onUnmounted(() => window.removeEventListener("keydown", onWindowKeydown));
 
 async function onSend(text: string, attachments: Attachment[]) {
   const isNew = !chatsStore.activeChat;
@@ -231,6 +322,58 @@ async function newChat() {
       </Button>
     </div>
   </header>
+
+  <div
+    v-if="findOpen"
+    class="flex shrink-0 items-center gap-1.5 border-b border-border bg-background px-2.5 py-2 sm:px-4"
+  >
+    <Search class="ml-1 size-4 shrink-0 text-muted-foreground" />
+    <input
+      ref="findInput"
+      v-model="findQuery"
+      type="text"
+      placeholder="Find in conversation…"
+      aria-label="Find in conversation"
+      class="h-9 min-w-0 flex-1 rounded-lg border border-input bg-background px-2.5 text-sm outline-none transition-[color,box-shadow,border-color] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20"
+      @keydown.enter.prevent="stepFind($event.shiftKey ? -1 : 1)"
+      @keydown.esc.prevent="closeFind"
+    />
+    <span class="min-w-12 text-center text-xs tabular-nums text-muted-foreground">
+      {{ findQuery.trim() ? `${findPosition} / ${findMatches.length}` : "0 / 0" }}
+    </span>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="size-9"
+      :disabled="!findMatches.length"
+      title="Previous match"
+      aria-label="Previous match"
+      @click="stepFind(-1)"
+    >
+      <ChevronUp class="size-4" />
+    </Button>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="size-9"
+      :disabled="!findMatches.length"
+      title="Next match"
+      aria-label="Next match"
+      @click="stepFind(1)"
+    >
+      <ChevronDown class="size-4" />
+    </Button>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="size-9"
+      title="Close find"
+      aria-label="Close find"
+      @click="closeFind"
+    >
+      <X class="size-4" />
+    </Button>
+  </div>
 
   <div class="relative min-h-0 flex-1">
     <div ref="scroller" class="scrollbar-thin h-full overflow-y-auto" @scroll="onScroll">
@@ -324,6 +467,7 @@ async function newChat() {
           :message="message"
           :streaming="chatsStore.streamingMessageId === message.id"
           :can-continue="index === chatsStore.messages.length - 1"
+          :highlighted="message.id === highlightedId"
           @regenerate="chatsStore.regenerate"
           @continue="chatsStore.continueMessage"
           @delete="onDeleteMessage"

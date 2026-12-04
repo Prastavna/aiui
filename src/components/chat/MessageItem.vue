@@ -25,6 +25,8 @@ const props = defineProps<{
   streaming: boolean;
   /** True only for the final message, which is the one a continuation can extend. */
   canContinue?: boolean;
+  /** Temporarily marked by the in-conversation find bar. */
+  highlighted?: boolean;
 }>();
 const emit = defineEmits<{
   regenerate: [id: string];
@@ -122,7 +124,14 @@ async function copy() {
 </script>
 
 <template>
-  <div class="group/message py-3 sm:py-4" :class="isUser ? 'flex justify-end' : ''">
+  <div
+    :data-message-id="message.id"
+    class="group/message py-3 transition-[background-color,box-shadow] duration-200 sm:py-4"
+    :class="[
+      isUser ? 'flex justify-end' : '',
+      highlighted && 'rounded-xl bg-warning/10 px-2 ring-1 ring-warning/30',
+    ]"
+  >
     <div :class="isUser ? 'flex max-w-[88%] flex-col items-end sm:max-w-[80%]' : 'w-full'">
       <!-- Attachments render above the text for both roles. -->
       <div
