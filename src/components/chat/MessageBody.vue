@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { initHighlighter, renderMarkdown } from "@/lib/markdown";
 
 const props = defineProps<{ content: string }>();
@@ -17,10 +17,41 @@ onMounted(() => {
   });
 });
 
+/**
+ * Rendering Markdown plus Shiki for every streamed token is the expensive part
+ * of a long reply. Coalesce deltas into ~60ms frames: the first token still
+ * appears immediately, and the finished text is flushed on the trailing edge.
+ */
+const renderSource = ref(props.content);
+let renderTimer: ReturnType<typeof setTimeout> | null = null;
+let pending = props.content;
+
+function flushRender() {
+  renderTimer = null;
+  renderSource.value = pending;
+}
+
+watch(
+  () => props.content,
+  (value) => {
+    pending = value;
+    // Show the first chunk right away rather than an empty bubble.
+    if (!renderSource.value) {
+      renderSource.value = value;
+      return;
+    }
+    renderTimer ??= setTimeout(flushRender, 60);
+  },
+);
+
+onUnmounted(() => {
+  if (renderTimer) clearTimeout(renderTimer);
+});
+
 const html = computed(() => {
   // Touch the flag so the render re-runs when Shiki lands.
   void highlighterReady.value;
-  return renderMarkdown(props.content);
+  return renderMarkdown(renderSource.value);
 });
 
 /**
