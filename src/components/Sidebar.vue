@@ -6,6 +6,8 @@ import {
   Moon,
   MoreHorizontal,
   Pencil,
+  Pin,
+  PinOff,
   Search,
   Settings,
   Sun,
@@ -62,14 +64,24 @@ watch(query, async (value) => {
   if (token === searchToken) searchResults.value = results;
 });
 
-/** Search mode returns a flat list; otherwise chats are grouped by recency. */
+/**
+ * Search mode is grouped by recency too, but pinning only applies to the full
+ * list — a pinned chat that matches a search should appear with the other hits.
+ */
 const groups = computed(() => {
-  const list = query.value.trim()
-    ? searchResults.value.map((result) => result.chat)
-    : chatsStore.chats;
+  const searching = query.value.trim().length > 0;
+  const list = searching ? searchResults.value.map((result) => result.chat) : chatsStore.chats;
 
   const buckets: { label: string; chats: Chat[] }[] = [];
+
+  if (!searching) {
+    const pinned = list.filter((chat) => chat.pinned);
+    if (pinned.length) buckets.push({ label: "Pinned", chats: pinned });
+  }
+
   for (const chat of list) {
+    if (!searching && chat.pinned) continue;
+
     const label = relativeBucket(chat.updatedAt);
     const existing = buckets.find((bucket) => bucket.label === label);
     if (existing) existing.chats.push(chat);
@@ -109,6 +121,11 @@ async function commitRename() {
   if (!renamingId.value) return;
   await chatsStore.renameChat(renamingId.value, renameDraft.value);
   renamingId.value = null;
+}
+
+async function togglePin(chat: Chat) {
+  menuOpenId.value = null;
+  await chatsStore.togglePin(chat.id);
 }
 
 async function exportChat(chat: Chat) {
@@ -256,7 +273,13 @@ async function remove(id: string) {
             @click="open(chat.id)"
           >
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-[13px] font-medium">{{ chat.title }}</span>
+              <span class="block truncate text-[13px] font-medium">
+                <Pin
+                  v-if="chat.pinned"
+                  class="mr-1 inline size-3 align-[-1px] opacity-60"
+                  aria-hidden="true"
+                />{{ chat.title }}
+              </span>
               <span v-if="snippetFor(chat.id)" class="mt-0.5 block truncate text-[11px] opacity-70">
                 {{ snippetFor(chat.id) }}
               </span>
@@ -289,8 +312,17 @@ async function remove(id: string) {
             />
             <div
               v-if="menuOpenId === chat.id"
-              class="absolute top-9 right-0 z-30 w-40 overflow-hidden rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+              class="absolute top-9 right-0 z-30 w-48 overflow-hidden rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg"
             >
+              <button
+                type="button"
+                class="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors hover:bg-accent"
+                @click.stop="togglePin(chat)"
+              >
+                <PinOff v-if="chat.pinned" class="size-3.5" />
+                <Pin v-else class="size-3.5" />
+                {{ chat.pinned ? "Unpin" : "Pin to top" }}
+              </button>
               <button
                 type="button"
                 class="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors hover:bg-accent"

@@ -95,6 +95,8 @@ export interface Chat {
   model: ModelRef | null;
   /** Per-chat overrides; null fields fall back to global defaults. */
   params: Partial<GenerationParams>;
+  /** Pinned chats group first in the sidebar, regardless of recency. */
+  pinned?: boolean;
 }
 
 export interface AppSettings {

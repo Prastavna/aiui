@@ -83,6 +83,13 @@ export const useChatsStore = defineStore("chats", () => {
     await persistChat({ ...chat, title: title.trim() || "Untitled" });
   }
 
+  /** Pinning is organisational, so it deliberately leaves updatedAt alone. */
+  async function togglePin(id: string) {
+    const chat = chats.value.find((candidate) => candidate.id === id);
+    if (!chat) return;
+    await persistChat({ ...chat, pinned: !chat.pinned });
+  }
+
   async function setChatModel(id: string, model: ModelRef) {
     const chat = chats.value.find((c) => c.id === id);
     if (!chat) return;
@@ -412,6 +419,7 @@ export const useChatsStore = defineStore("chats", () => {
     openChat,
     createChat,
     renameChat,
+    togglePin,
     setChatModel,
     setChatParams,
     deleteChat,
