@@ -13,8 +13,10 @@ import { computed, onUnmounted, ref, watch } from "vue";
 import Button from "@/components/ui/Button.vue";
 import Textarea from "@/components/ui/Textarea.vue";
 import type { Message } from "@/lib/types";
+import { estimateCost, formatCost, formatTokens } from "@/lib/usage";
 import { formatBytes } from "@/lib/utils";
 import { useProvidersStore } from "@/stores/providers";
+import { useSettingsStore } from "@/stores/settings";
 import MessageBody from "./MessageBody.vue";
 
 const props = defineProps<{ message: Message; streaming: boolean }>();
@@ -25,6 +27,7 @@ const emit = defineEmits<{
 }>();
 
 const providersStore = useProvidersStore();
+const settingsStore = useSettingsStore();
 
 const editing = ref(false);
 const draft = ref("");
@@ -69,6 +72,26 @@ watch(
 onUnmounted(revokeImageUrls);
 
 const textAttachments = computed(() => props.message.attachments.filter((a) => a.kind === "text"));
+
+/**
+ * Token counts are only shown when the provider reports them; the cost adds a
+ * second number only when this provider has prices configured in settings.
+ */
+const usage = computed(() => {
+  const value = props.message.usage;
+  if (!value || !settingsStore.settings.showUsage) return null;
+
+  const pricing = props.message.model
+    ? providersStore.byId(props.message.model.providerId)?.pricing
+    : undefined;
+  const cost = estimateCost(value, pricing);
+
+  return {
+    input: value.inputTokens ? formatTokens(value.inputTokens) : null,
+    output: value.outputTokens ? formatTokens(value.outputTokens) : null,
+    cost: cost === null ? null : formatCost(cost),
+  };
+});
 
 function startEdit() {
   draft.value = props.message.content;
@@ -152,6 +175,17 @@ async function copy() {
               {{ message.model ? providersStore.labelFor(message.model) : "Assistant" }}
             </span>
             <span class="shrink-0 text-[11px] text-muted-foreground">{{ timestamp }}</span>
+            <span
+              v-if="usage && (usage.input || usage.output || usage.cost)"
+              class="shrink-0 font-mono text-[11px] text-muted-foreground/80"
+              :title="`Tokens reported by the provider for this reply${
+                usage.cost ? ', cost estimated from the prices you configured' : ''
+              }.`"
+            >
+              <span v-if="usage.input">↑{{ usage.input }}</span>
+              <span v-if="usage.output" class="ml-1">↓{{ usage.output }}</span>
+              <span v-if="usage.cost" class="ml-1.5">{{ usage.cost }}</span>
+            </span>
           </div>
 
           <button

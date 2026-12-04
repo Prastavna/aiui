@@ -22,6 +22,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   sendOnEnter: true,
   contextLimit: 0,
+  contextWindow: 0,
+  showUsage: true,
 };
 
 function read<T>(key: string, fallback: T): T {

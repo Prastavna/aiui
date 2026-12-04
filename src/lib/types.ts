@@ -5,6 +5,15 @@
  */
 export type Protocol = "openai" | "anthropic" | "google" | "openai-compatible" | "opencode-server";
 
+/** Normalised token counts from the provider's usage metadata. */
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  reasoningTokens?: number;
+  cachedInputTokens?: number;
+}
+
 export interface ProviderConfig {
   id: string;
   /** Preset id this was created from, or "custom". Drives the icon and docs link. */
@@ -17,6 +26,15 @@ export interface ProviderConfig {
   /** Extra headers merged into every request (e.g. OpenRouter attribution). */
   headers: Record<string, string>;
   enabled: boolean;
+  /**
+   * Optional prices in USD per million tokens, used only to estimate spend.
+   * Provider-level rather than per-model: most setups chat with one model per
+   * provider, and this keeps the configuration small.
+   */
+  pricing?: {
+    inputPerMillion: number;
+    outputPerMillion: number;
+  } | null;
   /** Model ids from the last successful discovery, used to seed the picker. */
   cachedModels: string[];
   cachedModelsAt: number | null;
@@ -63,6 +81,10 @@ export interface Message {
   error?: string;
   /** Which model produced this, for the per-message footer. */
   model?: ModelRef;
+  /** Tokens reported by the provider for this turn, when it reports them. */
+  usage?: TokenUsage;
+  /** Why the provider stopped: "stop", "length", "content-filter", etc. */
+  finishReason?: string;
 }
 
 export interface Chat {
@@ -82,6 +104,10 @@ export interface AppSettings {
   sendOnEnter: boolean;
   /** Number of prior messages sent as context; 0 means the whole chat. */
   contextLimit: number;
+  /** The model's context window in tokens, used for the budget meter. 0 = unknown. */
+  contextWindow: number;
+  /** Show per-message token counts and cost estimates. */
+  showUsage: boolean;
 }
 
 export interface ExportBundle {

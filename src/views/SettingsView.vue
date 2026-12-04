@@ -87,6 +87,16 @@ const contextLimit = computed({
   },
 });
 
+const contextWindow = computed({
+  get: () => String(settingsStore.settings.contextWindow),
+  set: (raw: string) => {
+    const parsed = Number(raw);
+    if (!Number.isNaN(parsed) && parsed >= 0) {
+      settingsStore.settings.contextWindow = Math.floor(parsed);
+    }
+  },
+});
+
 const activeSection = ref("providers");
 let observer: IntersectionObserver | null = null;
 
@@ -396,12 +406,28 @@ const sectionLinkClass = (id: string) =>
               />
             </div>
 
-            <div class="flex flex-col gap-1.5">
-              <Label for="context-limit">Context window (messages)</Label>
-              <Input id="context-limit" v-model="contextLimit" type="number" />
-              <p class="text-xs leading-5 text-muted-foreground">
-                How many recent messages to send with each request. 0 sends the whole conversation.
-              </p>
+            <div class="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+              <div class="flex flex-col gap-1.5">
+                <Label for="context-limit">Context window (messages)</Label>
+                <Input id="context-limit" v-model="contextLimit" type="number" min="0" />
+                <p class="text-xs leading-5 text-muted-foreground">
+                  How many recent messages to send with each request. 0 sends the whole
+                  conversation.
+                </p>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <Label for="context-window">Model context size (tokens)</Label>
+                <Input
+                  id="context-window"
+                  v-model="contextWindow"
+                  type="number"
+                  min="0"
+                  placeholder="e.g. 128000"
+                />
+                <p class="text-xs leading-5 text-muted-foreground">
+                  Optional. Powers the context-budget meter in chat settings; 0 hides it.
+                </p>
+              </div>
             </div>
           </div>
         </section>
@@ -435,6 +461,16 @@ const sectionLinkClass = (id: string) =>
                 </p>
               </div>
               <Switch id="send-on-enter" v-model="settingsStore.settings.sendOnEnter" />
+            </div>
+
+            <div class="flex items-center justify-between gap-4 border-t border-border pt-4">
+              <div>
+                <Label for="show-usage">Show token usage</Label>
+                <p class="mt-1 text-xs leading-5 text-muted-foreground">
+                  Per-reply token counts and, when you set prices on a provider, cost estimates.
+                </p>
+              </div>
+              <Switch id="show-usage" v-model="settingsStore.settings.showUsage" />
             </div>
           </div>
         </section>

@@ -14,6 +14,7 @@ import {
 } from "./providers/resolve";
 import { describeSpeechError, insertTranscript, isSpeechSupported } from "./speech";
 import type { Message, ProviderConfig } from "./types";
+import { estimateCost, formatCost, formatTokens, normaliseUsage, sumUsage } from "./usage";
 
 function rows(...pairs: [string, string][]): HeaderRow[] {
   return pairs.map(([name, value], index) => ({ id: String(index), name, value }));
@@ -30,6 +31,71 @@ function message(partial: Partial<Message>): Message {
     ...partial,
   };
 }
+
+describe("usage helpers", () => {
+  it("normalises missing fields to zero and drops empty usage", () => {
+    expect(normaliseUsage(undefined)).toBeUndefined();
+    expect(normaliseUsage({ inputTokens: null, outputTokens: null })).toBeUndefined();
+    expect(normaliseUsage({ inputTokens: 10, outputTokens: 5 })).toEqual({
+      inputTokens: 10,
+      outputTokens: 5,
+      totalTokens: 15,
+    });
+  });
+
+  it("keeps reasoning and cached token details when present", () => {
+    expect(
+      normaliseUsage({
+        inputTokens: 100,
+        outputTokens: 50,
+        totalTokens: 150,
+        outputTokenDetails: { reasoningTokens: 20 },
+        inputTokenDetails: { cacheReadTokens: 40 },
+      }),
+    ).toEqual({
+      inputTokens: 100,
+      outputTokens: 50,
+      totalTokens: 150,
+      reasoningTokens: 20,
+      cachedInputTokens: 40,
+    });
+  });
+
+  it("formats token counts compactly", () => {
+    expect(formatTokens(950)).toBe("950");
+    expect(formatTokens(1200)).toBe("1.2k");
+    expect(formatTokens(59_000)).toBe("59k");
+    expect(formatTokens(1_200_000)).toBe("1.2M");
+  });
+
+  it("estimates cost from per-million prices", () => {
+    const usage = { inputTokens: 1_000_000, outputTokens: 500_000, totalTokens: 1_500_000 };
+    expect(estimateCost(usage, { inputPerMillion: 3, outputPerMillion: 15 })).toBe(10.5);
+    expect(estimateCost(usage, null)).toBeNull();
+    expect(estimateCost(undefined, { inputPerMillion: 3, outputPerMillion: 15 })).toBeNull();
+  });
+
+  it("formats very small and very large costs", () => {
+    expect(formatCost(0)).toBe("$0");
+    expect(formatCost(0.00001)).toBe("<$0.0001");
+    expect(formatCost(0.0021)).toBe("$0.0021");
+    expect(formatCost(1.5)).toBe("$1.50");
+  });
+
+  it("sums usage across turns", () => {
+    const total = sumUsage([
+      { inputTokens: 10, outputTokens: 5, totalTokens: 15, reasoningTokens: 2 },
+      undefined,
+      { inputTokens: 20, outputTokens: 8, totalTokens: 28 },
+    ]);
+    expect(total).toEqual({
+      inputTokens: 30,
+      outputTokens: 13,
+      totalTokens: 43,
+      reasoningTokens: 2,
+    });
+  });
+});
 
 describe("classifyAttachment", () => {
   const file = (name: string, type: string, size = 10) => ({ name, type, size });

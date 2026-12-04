@@ -115,6 +115,31 @@ function patch(patchValue: Partial<ProviderConfig>) {
   providersStore.update(props.provider.id, patchValue);
 }
 
+type PriceKey = "inputPerMillion" | "outputPerMillion";
+
+function priceValue(key: PriceKey): string {
+  const value = props.provider.pricing?.[key];
+  return value === undefined || value === null ? "" : String(value);
+}
+
+/** Prices are optional; clearing both removes the estimate instead of storing zeros. */
+function setPrice(key: PriceKey, raw: string) {
+  const next = {
+    inputPerMillion: props.provider.pricing?.inputPerMillion ?? 0,
+    outputPerMillion: props.provider.pricing?.outputPerMillion ?? 0,
+  };
+  if (raw.trim() === "") {
+    next[key] = 0;
+  } else {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    next[key] = parsed;
+  }
+  patch({
+    pricing: next.inputPerMillion > 0 || next.outputPerMillion > 0 ? next : null,
+  });
+}
+
 function setProtocol(value: Protocol | undefined) {
   if (value) patch({ protocol: value });
 }
@@ -410,6 +435,42 @@ function remove() {
           Repeated, so only the last row of each is sent:
           <span class="font-mono">{{ duplicatedHeaderNames.join(", ") }}</span>
         </p>
+      </section>
+
+      <!-- Usage pricing -->
+      <section class="flex flex-col gap-3 border-t border-border pt-4">
+        <div>
+          <h3 class="text-xs font-semibold tracking-wide uppercase">Usage pricing (optional)</h3>
+          <p class="mt-0.5 text-xs leading-5 text-muted-foreground">
+            USD per million tokens. Only used to estimate spend in the chat; requests are unchanged.
+          </p>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="flex flex-col gap-1.5">
+            <Label :for="`price-in-${provider.id}`">Input $ / 1M tokens</Label>
+            <Input
+              :id="`price-in-${provider.id}`"
+              :model-value="priceValue('inputPerMillion')"
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="e.g. 3"
+              @update:model-value="setPrice('inputPerMillion', $event)"
+            />
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <Label :for="`price-out-${provider.id}`">Output $ / 1M tokens</Label>
+            <Input
+              :id="`price-out-${provider.id}`"
+              :model-value="priceValue('outputPerMillion')"
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="e.g. 15"
+              @update:model-value="setPrice('outputPerMillion', $event)"
+            />
+          </div>
+        </div>
       </section>
 
       <!-- Models -->

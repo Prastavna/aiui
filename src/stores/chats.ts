@@ -180,7 +180,7 @@ export const useChatsStore = defineStore("chats", () => {
         settingsStore.settings.contextLimit,
       );
 
-      const { text, reasoning } = await streamAssistant({
+      const { text, reasoning, usage, finishReason } = await streamAssistant({
         model,
         messages: modelMessages,
         params: effectiveParams.value,
@@ -198,6 +198,8 @@ export const useChatsStore = defineStore("chats", () => {
 
       live.content = text;
       live.reasoning = reasoning || undefined;
+      live.usage = usage;
+      live.finishReason = finishReason;
       await db.putMessage({ ...live });
     } catch (error) {
       const aborted =

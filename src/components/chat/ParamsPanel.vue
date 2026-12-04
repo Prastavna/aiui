@@ -6,15 +6,62 @@ import Input from "@/components/ui/Input.vue";
 import Label from "@/components/ui/Label.vue";
 import Textarea from "@/components/ui/Textarea.vue";
 import type { GenerationParams } from "@/lib/types";
+import { estimateCost, formatCost, formatTokens, sumUsage } from "@/lib/usage";
 import { useChatsStore } from "@/stores/chats";
+import { useProvidersStore } from "@/stores/providers";
 import { useSettingsStore } from "@/stores/settings";
 
 const open = defineModel<boolean>("open", { default: false });
 
 const chatsStore = useChatsStore();
+const providersStore = useProvidersStore();
 const settingsStore = useSettingsStore();
 
 const defaults = computed(() => settingsStore.settings.defaults);
+
+/** Chat-level spend, summed only where the provider reports usage. */
+const usageSummary = computed(() => {
+  const messages = chatsStore.messages;
+  const totals = sumUsage(messages.map((message) => message.usage));
+
+  let cost = 0;
+  let hasCost = false;
+  for (const message of messages) {
+    if (!message.usage) continue;
+    const pricing = message.model
+      ? providersStore.byId(message.model.providerId)?.pricing
+      : undefined;
+    const messageCost = estimateCost(message.usage, pricing);
+    if (messageCost === null) continue;
+    cost += messageCost;
+    hasCost = true;
+  }
+
+  return {
+    input: formatTokens(totals.inputTokens),
+    output: formatTokens(totals.outputTokens),
+    cost: hasCost ? formatCost(cost) : null,
+    any: totals.totalTokens > 0,
+  };
+});
+
+/** The last request's input size is the best available proxy for context used. */
+const contextUsed = computed(() => {
+  const messages = chatsStore.messages;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const usage = messages[index]?.usage;
+    if (usage && usage.inputTokens > 0) return usage.inputTokens;
+  }
+  return 0;
+});
+
+const contextWindow = computed(() => settingsStore.settings.contextWindow);
+
+const contextPercent = computed(() =>
+  contextWindow.value > 0
+    ? Math.min(100, Math.round((contextUsed.value / contextWindow.value) * 100))
+    : null,
+);
 
 const hasOverrides = computed(() => Object.keys(chatsStore.activeChat?.params ?? {}).length > 0);
 
@@ -68,6 +115,39 @@ function clearOverrides() {
     description="Overrides for this chat only. Leave a field empty to inherit the global default."
   >
     <div class="scrollbar-thin flex flex-col gap-5 overflow-y-auto">
+      <div
+        v-if="usageSummary.any || contextPercent !== null"
+        class="rounded-lg border border-border bg-muted/30 p-3"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="font-medium">Usage in this chat</span>
+          <span v-if="usageSummary.any" class="font-mono text-muted-foreground">
+            ↑{{ usageSummary.input }} ↓{{ usageSummary.output }}
+            <span v-if="usageSummary.cost"> · {{ usageSummary.cost }}</span>
+          </span>
+        </div>
+
+        <template v-if="contextPercent !== null">
+          <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+            <div
+              class="h-full rounded-full transition-[width] duration-300"
+              :class="
+                contextPercent >= 90
+                  ? 'bg-destructive'
+                  : contextPercent >= 70
+                    ? 'bg-warning'
+                    : 'bg-foreground/60'
+              "
+              :style="{ width: `${contextPercent}%` }"
+            />
+          </div>
+          <p class="mt-1.5 text-[11px] leading-4 text-muted-foreground">
+            Last request used ~{{ formatTokens(contextUsed) }} of
+            {{ formatTokens(contextWindow) }} context tokens ({{ contextPercent }}%).
+          </p>
+        </template>
+      </div>
+
       <div class="grid gap-3 sm:grid-cols-3">
         <div class="flex flex-col gap-1.5">
           <Label for="param-temperature">Temperature</Label>

@@ -1,5 +1,6 @@
 import { type LanguageModel, type ModelMessage, streamText } from "ai";
-import type { GenerationParams, Message } from "./types";
+import type { GenerationParams, Message, TokenUsage } from "./types";
+import { normaliseUsage } from "./usage";
 
 /** Chunks handed back to the store as the response streams in. */
 export interface StreamHandlers {
@@ -84,7 +85,12 @@ export async function streamAssistant(options: {
   handlers: StreamHandlers;
   /** Per-request headers, such as a provider's session id. */
   headers?: Record<string, string>;
-}): Promise<{ text: string; reasoning: string }> {
+}): Promise<{
+  text: string;
+  reasoning: string;
+  usage?: TokenUsage;
+  finishReason?: string;
+}> {
   const { model, messages, params, signal, handlers, headers } = options;
 
   const result = streamText({
@@ -101,6 +107,8 @@ export async function streamAssistant(options: {
 
   let text = "";
   let reasoning = "";
+  let usage: TokenUsage | undefined;
+  let finishReason: string | undefined;
 
   for await (const part of result.fullStream) {
     switch (part.type) {
@@ -112,6 +120,11 @@ export async function streamAssistant(options: {
         reasoning += part.text;
         handlers.onReasoning(part.text);
         break;
+      case "finish":
+        // "length" is the signal that a Continue button is useful.
+        usage = normaliseUsage(part.totalUsage);
+        finishReason = part.finishReason;
+        break;
       case "error":
         throw part.error instanceof Error ? part.error : new Error(String(part.error));
       default:
@@ -119,7 +132,7 @@ export async function streamAssistant(options: {
     }
   }
 
-  return { text, reasoning };
+  return { text, reasoning, usage, finishReason };
 }
 
 /** First line of the opening message, trimmed to something sidebar-sized. */
