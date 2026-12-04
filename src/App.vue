@@ -4,7 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import CommandPalette from "@/components/CommandPalette.vue";
 import Sidebar from "@/components/Sidebar.vue";
 import ToastHost from "@/components/ui/ToastHost.vue";
-import { togglePalette } from "@/lib/palette";
+import { closePalette, togglePalette } from "@/lib/palette";
 import { activeToast, runToastAction } from "@/lib/toast";
 import { useChatsStore } from "@/stores/chats";
 import { useSettingsStore } from "@/stores/settings";
@@ -80,6 +80,7 @@ function onKeydown(event: KeyboardEvent) {
 
   if (modifier && event.shiftKey && key === "o") {
     event.preventDefault();
+    closePalette();
     void chatsStore.createChat().then((chat) => router.push(`/chat/${chat.id}`));
     return;
   }

@@ -251,6 +251,9 @@ export const useChatsStore = defineStore("chats", () => {
 
     abortController = new AbortController();
     const live = assistant;
+    // A fallback retry runs its own turn and persists the chat; the outer
+    // finally must not write the pre-fallback chat back over it.
+    let handedOff = false;
 
     try {
       // Raised in here rather than before the message exists: a rejection out
@@ -325,6 +328,7 @@ export const useChatsStore = defineStore("chats", () => {
           isRetryableError(error);
 
         if (canFallback && fallback) {
+          handedOff = true;
           showToast(`Retrying with ${providersStore.labelFor(fallback)}`);
           if (existing) {
             // Keep the same message/variant, just change which model fills it.
@@ -350,8 +354,10 @@ export const useChatsStore = defineStore("chats", () => {
       streaming.value = false;
       streamingMessageId.value = null;
       abortController = null;
-      await persistChat({ ...chat, updatedAt: Date.now() });
-      chats.value = [...chats.value].sort((a, b) => b.updatedAt - a.updatedAt);
+      if (!handedOff) {
+        await persistChat({ ...chat, updatedAt: Date.now() });
+        chats.value = [...chats.value].sort((a, b) => b.updatedAt - a.updatedAt);
+      }
     }
   }
 
