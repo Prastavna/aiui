@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Asterisk } from "lucide-vue-next";
 import { cn } from "@/lib/utils";
 
 const props = defineProps<{ class?: string }>();
@@ -15,6 +14,8 @@ const props = defineProps<{ class?: string }>();
     "
     aria-hidden="true"
   >
-    <Asterisk class="size-5" :stroke-width="2.5" />
+    <svg viewBox="0 0 24 24" class="h-2/3 w-2/3" fill="currentColor" aria-hidden="true">
+      <path d="M8 3h8a5 5 0 0 1 5 5v4a5 5 0 0 1-5 5h-4l-4 3.5V17a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5Z" />
+    </svg>
   </span>
 </template>
