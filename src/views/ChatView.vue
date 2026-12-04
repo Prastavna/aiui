@@ -469,6 +469,7 @@ async function newChat() {
           :can-continue="index === chatsStore.messages.length - 1"
           :highlighted="message.id === highlightedId"
           @regenerate="chatsStore.regenerate"
+          @select-variant="chatsStore.selectVariant"
           @continue="chatsStore.continueMessage"
           @delete="onDeleteMessage"
           @edit="chatsStore.editAndResend"

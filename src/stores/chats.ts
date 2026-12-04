@@ -5,7 +5,15 @@ import * as db from "@/lib/db";
 import { clearDrafts, deleteDraft } from "@/lib/drafts";
 import { sessionHeaders } from "@/lib/providers/presets";
 import { explainNetworkError } from "@/lib/providers/resolve";
-import type { Attachment, Chat, GenerationParams, Message, ModelRef } from "@/lib/types";
+import { showToast } from "@/lib/toast";
+import type {
+  Attachment,
+  Chat,
+  GenerationParams,
+  Message,
+  MessageVariant,
+  ModelRef,
+} from "@/lib/types";
 import { combineUsage } from "@/lib/usage";
 import { uid } from "@/lib/utils";
 import { useProvidersStore } from "./providers";
@@ -145,35 +153,99 @@ export const useChatsStore = defineStore("chats", () => {
     streamingMessageId.value = null;
   }
 
+  function snapshotVariant(message: Message): MessageVariant {
+    return {
+      content: message.content,
+      reasoning: message.reasoning,
+      createdAt: message.createdAt,
+      model: message.model,
+      usage: message.usage,
+      finishReason: message.finishReason,
+      error: message.error,
+    };
+  }
+
+  /** Turns the message itself into variant 0 the first time it is regenerated. */
+  function ensureVariants(message: Message): MessageVariant[] {
+    if (!message.variants?.length) {
+      message.variants = [snapshotVariant(message)];
+      message.activeVariant = 0;
+    }
+    if (
+      message.activeVariant === undefined ||
+      message.activeVariant < 0 ||
+      message.activeVariant >= message.variants.length
+    ) {
+      message.activeVariant = message.variants.length - 1;
+    }
+    return message.variants;
+  }
+
+  /** Mirrors a stored variant back onto the message's public fields. */
+  function applyVariant(message: Message, index: number) {
+    const variant = message.variants?.[index];
+    if (!variant) return;
+    message.activeVariant = index;
+    message.content = variant.content;
+    message.reasoning = variant.reasoning;
+    message.model = variant.model;
+    message.usage = variant.usage;
+    message.finishReason = variant.finishReason;
+    message.error = variant.error;
+  }
+
+  /** Writes the streamed fields back into the active variant before persisting. */
+  function syncActiveVariant(message: Message) {
+    const variants = message.variants;
+    if (!variants || message.activeVariant === undefined) return;
+    const variant = variants[message.activeVariant];
+    if (!variant) return;
+    variant.content = message.content;
+    variant.reasoning = message.reasoning;
+    variant.model = message.model;
+    variant.usage = message.usage;
+    variant.finishReason = message.finishReason;
+    variant.error = message.error;
+  }
+
   /**
    * Runs one assistant turn against the chat's current message list.
    * Shared by send() and regenerate() so both behave identically.
+   *
+   * When `existing` is supplied, the turn streams into that message instead of
+   * appending a new one. Regenerate uses this to add a variant in place.
    */
-  async function runTurn(input: Chat) {
+  async function runTurn(input: Chat, existing?: Message, fallbackVariant?: number) {
     // A chat created before any model existed keeps model: null, while the
     // header picker displays the global default in its place. Honour the same
     // fallback here, so the model the user can see selected is the one that
     // runs, and pin it to the chat so later turns don't depend on the default.
-    const modelRef = input.model ?? settingsStore.settings.defaultModel;
+    const modelRef = existing?.model ?? input.model ?? settingsStore.settings.defaultModel;
     const chat = modelRef && !input.model ? { ...input, model: modelRef } : input;
     if (chat !== input) await persistChat(chat);
 
-    const assistant: Message = {
-      id: uid(),
-      chatId: chat.id,
-      role: "assistant",
-      content: "",
-      reasoning: "",
-      attachments: [],
-      createdAt: Date.now(),
-      model: modelRef ?? undefined,
-    };
-    messages.value = [...messages.value, assistant];
+    let assistant: Message;
+    if (existing) {
+      assistant = existing;
+    } else {
+      assistant = {
+        id: uid(),
+        chatId: chat.id,
+        role: "assistant",
+        content: "",
+        reasoning: "",
+        attachments: [],
+        createdAt: Date.now(),
+        model: modelRef ?? undefined,
+      };
+      messages.value = [...messages.value, assistant];
+    }
+
     streamingMessageId.value = assistant.id;
     streaming.value = true;
 
     abortController = new AbortController();
-    const live = messages.value[messages.value.length - 1];
+    const live = assistant;
 
     try {
       // Raised in here rather than before the message exists: a rejection out
@@ -211,6 +283,7 @@ export const useChatsStore = defineStore("chats", () => {
       live.reasoning = reasoning || undefined;
       live.usage = usage;
       live.finishReason = finishReason;
+      syncActiveVariant(live);
       await db.putMessage({ ...live });
     } catch (error) {
       const aborted =
@@ -219,6 +292,15 @@ export const useChatsStore = defineStore("chats", () => {
       if (aborted) {
         // Keep whatever streamed in before the user hit stop.
         if (live.content.trim()) {
+          syncActiveVariant(live);
+          await db.putMessage({ ...live });
+        } else if (existing) {
+          // A stopped attempt that produced nothing should not leave an empty
+          // variant behind; fall back to the reply the user was looking at.
+          if (live.variants && live.variants.length > 1) {
+            live.variants.pop();
+            applyVariant(live, fallbackVariant ?? live.variants.length - 1);
+          }
           await db.putMessage({ ...live });
         } else {
           messages.value = messages.value.filter((m) => m.id !== live.id);
@@ -226,6 +308,7 @@ export const useChatsStore = defineStore("chats", () => {
       } else {
         const provider = modelRef ? providersStore.byId(modelRef.providerId) : undefined;
         live.error = explainNetworkError(error, provider?.baseUrl ?? "");
+        syncActiveVariant(live);
         await db.putMessage({ ...live });
       }
     } finally {
@@ -276,7 +359,11 @@ export const useChatsStore = defineStore("chats", () => {
     await runTurn(chat);
   }
 
-  /** Drops the target assistant message and everything after it, then re-runs. */
+  /**
+   * Adds a fresh variant to an assistant message instead of destroying the old
+   * answer. Replies after it are dropped: they were answers to a variant the
+   * user is no longer looking at.
+   */
   async function regenerate(messageId: string) {
     const chat = activeChat.value;
     if (!chat || streaming.value) return;
@@ -284,11 +371,82 @@ export const useChatsStore = defineStore("chats", () => {
     const index = messages.value.findIndex((m) => m.id === messageId);
     if (index === -1) return;
 
-    const cutoff = messages.value[index].createdAt;
-    await db.deleteMessagesFrom(chat.id, cutoff);
-    messages.value = messages.value.slice(0, index);
+    const target = messages.value[index];
+    if (target.role !== "assistant") return;
 
-    await runTurn(chat);
+    const variants = ensureVariants(target);
+    const fallbackVariant = target.activeVariant ?? variants.length - 1;
+
+    const next = messages.value[index + 1];
+    if (next) {
+      await db.deleteMessagesFrom(chat.id, next.createdAt);
+      messages.value = messages.value.slice(0, index + 1);
+    }
+
+    const modelRef = target.model ?? chat.model ?? settingsStore.settings.defaultModel;
+    target.variants = [
+      ...variants,
+      {
+        content: "",
+        reasoning: "",
+        createdAt: Date.now(),
+        model: modelRef ?? undefined,
+      },
+    ];
+    target.activeVariant = target.variants.length - 1;
+    target.content = "";
+    target.reasoning = "";
+    target.usage = undefined;
+    target.finishReason = undefined;
+    target.error = undefined;
+    target.model = modelRef ?? undefined;
+
+    await runTurn(chat, target, fallbackVariant);
+  }
+
+  /**
+   * Shows another candidate reply for the same prompt. Later messages are
+   * removed because they were generated from a different answer; the toast
+   * makes that recoverable.
+   */
+  async function selectVariant(messageId: string, variantIndex: number) {
+    const chat = activeChat.value;
+    if (!chat || streaming.value) return;
+
+    const index = messages.value.findIndex((message) => message.id === messageId);
+    if (index === -1) return;
+
+    const message = messages.value[index];
+    if (!message.variants || variantIndex < 0 || variantIndex >= message.variants.length) return;
+
+    const previous = message.activeVariant ?? 0;
+    if (previous === variantIndex) return;
+
+    const removed = messages.value.slice(index + 1);
+    if (removed.length) {
+      await db.deleteMessagesFrom(chat.id, removed[0].createdAt);
+      messages.value = messages.value.slice(0, index + 1);
+    }
+
+    applyVariant(message, variantIndex);
+    await db.putMessage({ ...message });
+
+    if (removed.length) {
+      showToast("Switched reply; later messages were removed", {
+        label: "Undo",
+        run: async () => {
+          applyVariant(message, previous);
+          await db.putMessage({ ...message });
+          await db.importData([], removed);
+          if (activeId.value !== chat.id) return;
+          const at = messages.value.findIndex((candidate) => candidate.id === message.id);
+          if (at === -1) return;
+          messages.value = [...messages.value.slice(0, at + 1), ...removed].sort(
+            (a, b) => a.createdAt - b.createdAt,
+          );
+        },
+      });
+    }
   }
 
   /**
@@ -350,15 +508,20 @@ export const useChatsStore = defineStore("chats", () => {
       target.usage = combineUsage(target.usage, usage);
       target.finishReason = finishReason;
       target.error = undefined;
+      syncActiveVariant(target);
       await db.putMessage({ ...target });
     } catch (error) {
       const aborted =
         error instanceof Error && (error.name === "AbortError" || /aborted/i.test(error.message));
 
       if (aborted) {
-        if (target.content.trim()) await db.putMessage({ ...target });
+        if (target.content.trim()) {
+          syncActiveVariant(target);
+          await db.putMessage({ ...target });
+        }
       } else {
         target.error = explainNetworkError(error, provider?.baseUrl ?? "");
+        syncActiveVariant(target);
         await db.putMessage({ ...target });
       }
     } finally {
@@ -428,6 +591,7 @@ export const useChatsStore = defineStore("chats", () => {
     send,
     stop,
     regenerate,
+    selectVariant,
     continueMessage,
     deleteMessage,
     restoreMessage,

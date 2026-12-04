@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Asterisk,
   Check,
+  ChevronLeft,
   ChevronRight,
   Copy,
   Pencil,
@@ -31,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   regenerate: [id: string];
   continue: [id: string];
+  selectVariant: [id: string, index: number];
   delete: [id: string];
   edit: [id: string, content: string];
 }>();
@@ -44,6 +46,9 @@ const copied = ref(false);
 const showReasoning = ref(false);
 
 const isUser = computed(() => props.message.role === "user");
+
+const variantIndex = computed(() => props.message.activeVariant ?? 0);
+const variantCount = computed(() => props.message.variants?.length ?? 0);
 
 const timestamp = computed(() =>
   new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(
@@ -261,6 +266,36 @@ async function copy() {
         class="mt-1.5 flex items-center gap-0.5 opacity-100 transition-opacity focus-within:opacity-100 can-hover:opacity-0 can-hover:group-hover/message:opacity-100"
         :class="isUser && 'justify-end'"
       >
+        <div
+          v-if="variantCount > 1"
+          class="mr-1 flex items-center gap-0.5 text-[11px] text-muted-foreground"
+        >
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class="size-7"
+            :disabled="variantIndex === 0"
+            title="Previous reply"
+            aria-label="Show previous reply"
+            @click="emit('selectVariant', message.id, variantIndex - 1)"
+          >
+            <ChevronLeft class="size-3.5" />
+          </Button>
+          <span class="min-w-7 text-center tabular-nums"
+            >{{ variantIndex + 1 }}/{{ variantCount }}</span
+          >
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class="size-7"
+            :disabled="variantIndex === variantCount - 1"
+            title="Next reply"
+            aria-label="Show next reply"
+            @click="emit('selectVariant', message.id, variantIndex + 1)"
+          >
+            <ChevronRight class="size-3.5" />
+          </Button>
+        </div>
         <Button
           v-if="message.content"
           variant="ghost"

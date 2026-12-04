@@ -68,6 +68,17 @@ export interface Attachment {
 
 export type MessageRole = "user" | "assistant" | "system";
 
+/** One candidate reply for an assistant turn. */
+export interface MessageVariant {
+  content: string;
+  reasoning?: string;
+  createdAt: number;
+  model?: ModelRef;
+  usage?: TokenUsage;
+  finishReason?: string;
+  error?: string;
+}
+
 export interface Message {
   id: string;
   chatId: string;
@@ -85,6 +96,12 @@ export interface Message {
   usage?: TokenUsage;
   /** Why the provider stopped: "stop", "length", "content-filter", etc. */
   finishReason?: string;
+  /**
+   * Alternate replies to the same prompt. The active one is mirrored into the
+   * fields above, so everything that reads a message keeps working unchanged.
+   */
+  variants?: MessageVariant[];
+  activeVariant?: number;
 }
 
 export interface Chat {
