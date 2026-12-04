@@ -1,6 +1,6 @@
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 import { toRaw } from "vue";
-import type { Chat, Message } from "./types";
+import type { Chat, Message, MessageVariant } from "./types";
 
 /**
  * Chats and messages live in IndexedDB rather than localStorage so long
@@ -43,11 +43,24 @@ function rawChat(chat: Chat): Chat {
   };
 }
 
+function rawVariant(variant: MessageVariant): MessageVariant {
+  const base = toRaw(variant);
+  return {
+    ...base,
+    model: base.model ? toRaw(base.model) : undefined,
+    // Usage is assigned while the message is reactive, so it arrives here as a
+    // proxy nested inside an otherwise plain record.
+    usage: base.usage ? { ...toRaw(base.usage) } : undefined,
+  };
+}
+
 function rawMessage(message: Message): Message {
   const base = toRaw(message);
   return {
     ...base,
     model: base.model ? toRaw(base.model) : undefined,
+    usage: base.usage ? { ...toRaw(base.usage) } : undefined,
+    variants: base.variants ? toRaw(base.variants).map(rawVariant) : undefined,
     attachments: toRaw(base.attachments).map((attachment) => toRaw(attachment)),
   };
 }

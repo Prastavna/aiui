@@ -250,7 +250,10 @@ export const useChatsStore = defineStore("chats", () => {
     streaming.value = true;
 
     abortController = new AbortController();
-    const live = assistant;
+    // Resolve through the store so updates go through the array's reactive
+    // proxy. A freshly created assistant is still a raw object here, and
+    // mutating that would only show up the next time something else re-renders.
+    const live = messages.value.find((message) => message.id === assistant.id) ?? assistant;
     // A fallback retry runs its own turn and persists the chat; the outer
     // finally must not write the pre-fallback chat back over it.
     let handedOff = false;
