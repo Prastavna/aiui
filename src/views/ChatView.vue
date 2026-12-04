@@ -307,11 +307,13 @@ async function newChat() {
         </div>
 
         <MessageItem
-          v-for="message in chatsStore.messages"
+          v-for="(message, index) in chatsStore.messages"
           :key="message.id"
           :message="message"
           :streaming="chatsStore.streamingMessageId === message.id"
+          :can-continue="index === chatsStore.messages.length - 1"
           @regenerate="chatsStore.regenerate"
+          @continue="chatsStore.continueMessage"
           @delete="onDeleteMessage"
           @edit="chatsStore.editAndResend"
         />

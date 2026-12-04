@@ -15,7 +15,14 @@ import {
 } from "./providers/resolve";
 import { describeSpeechError, insertTranscript, isSpeechSupported } from "./speech";
 import type { Message, ProviderConfig } from "./types";
-import { estimateCost, formatCost, formatTokens, normaliseUsage, sumUsage } from "./usage";
+import {
+  combineUsage,
+  estimateCost,
+  formatCost,
+  formatTokens,
+  normaliseUsage,
+  sumUsage,
+} from "./usage";
 
 function rows(...pairs: [string, string][]): HeaderRow[] {
   return pairs.map(([name, value], index) => ({ id: String(index), name, value }));
@@ -160,6 +167,18 @@ describe("usage helpers", () => {
     expect(formatCost(0.00001)).toBe("<$0.0001");
     expect(formatCost(0.0021)).toBe("$0.0021");
     expect(formatCost(1.5)).toBe("$1.50");
+  });
+
+  it("combines usage when continuing a reply", () => {
+    const first = { inputTokens: 10, outputTokens: 5, totalTokens: 15 };
+    const second = { inputTokens: 20, outputTokens: 8, totalTokens: 28 };
+    expect(combineUsage(first, second)).toEqual({
+      inputTokens: 30,
+      outputTokens: 13,
+      totalTokens: 43,
+    });
+    expect(combineUsage(undefined, second)).toBe(second);
+    expect(combineUsage(first, undefined)).toBe(first);
   });
 
   it("sums usage across turns", () => {

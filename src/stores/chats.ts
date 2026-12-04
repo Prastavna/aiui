@@ -6,6 +6,7 @@ import { clearDrafts, deleteDraft } from "@/lib/drafts";
 import { sessionHeaders } from "@/lib/providers/presets";
 import { explainNetworkError } from "@/lib/providers/resolve";
 import type { Attachment, Chat, GenerationParams, Message, ModelRef } from "@/lib/types";
+import { combineUsage } from "@/lib/usage";
 import { uid } from "@/lib/utils";
 import { useProvidersStore } from "./providers";
 import { useSettingsStore } from "./settings";
@@ -283,6 +284,85 @@ export const useChatsStore = defineStore("chats", () => {
     await runTurn(chat);
   }
 
+  /**
+   * Asks the model to keep writing into the same assistant message.
+   *
+   * The transcript already ends with the assistant's partial text, so a hidden
+   * user instruction is all that's needed to make it a new turn. Only the last
+   * message can continue: appending to an earlier one would leave the replies
+   * after it describing a different answer.
+   */
+  async function continueMessage(messageId: string) {
+    const chat = activeChat.value;
+    if (!chat || streaming.value) return;
+
+    const index = messages.value.findIndex((message) => message.id === messageId);
+    if (index === -1 || index !== messages.value.length - 1) return;
+
+    const target = messages.value[index];
+    if (target.role !== "assistant" || !target.content.trim()) return;
+
+    const modelRef = target.model ?? chat.model ?? settingsStore.settings.defaultModel;
+    if (!modelRef) {
+      target.error = "Pick a model before continuing.";
+      return;
+    }
+
+    const provider = providersStore.byId(modelRef.providerId);
+    streamingMessageId.value = target.id;
+    streaming.value = true;
+    abortController = new AbortController();
+
+    try {
+      const history = await buildModelMessages(
+        messages.value.slice(0, index + 1),
+        effectiveParams.value.systemPrompt,
+        settingsStore.settings.contextLimit,
+      );
+      history.push({
+        role: "user",
+        content: "Continue exactly where you left off. Do not repeat any text you already wrote.",
+      });
+
+      const { usage, finishReason } = await streamAssistant({
+        model: providersStore.resolve(modelRef),
+        messages: history,
+        params: effectiveParams.value,
+        signal: abortController.signal,
+        headers: provider ? sessionHeaders(provider.presetId, chat.id) : undefined,
+        handlers: {
+          onText: (delta) => {
+            target.content += delta;
+          },
+          onReasoning: (delta) => {
+            target.reasoning = (target.reasoning ?? "") + delta;
+          },
+        },
+      });
+
+      target.usage = combineUsage(target.usage, usage);
+      target.finishReason = finishReason;
+      target.error = undefined;
+      await db.putMessage({ ...target });
+    } catch (error) {
+      const aborted =
+        error instanceof Error && (error.name === "AbortError" || /aborted/i.test(error.message));
+
+      if (aborted) {
+        if (target.content.trim()) await db.putMessage({ ...target });
+      } else {
+        target.error = explainNetworkError(error, provider?.baseUrl ?? "");
+        await db.putMessage({ ...target });
+      }
+    } finally {
+      streaming.value = false;
+      streamingMessageId.value = null;
+      abortController = null;
+      await persistChat({ ...chat, updatedAt: Date.now() });
+      chats.value = [...chats.value].sort((a, b) => b.updatedAt - a.updatedAt);
+    }
+  }
+
   async function deleteMessage(messageId: string): Promise<Message | null> {
     const message = messages.value.find((candidate) => candidate.id === messageId);
     if (!message) return null;
@@ -340,6 +420,7 @@ export const useChatsStore = defineStore("chats", () => {
     send,
     stop,
     regenerate,
+    continueMessage,
     deleteMessage,
     restoreMessage,
     editAndResend,

@@ -60,6 +60,16 @@ export function formatCost(usd: number): string {
   return `$${usd.toFixed(2)}`;
 }
 
+/** Adds two turns' usage, keeping whichever side exists when one is missing. */
+export function combineUsage(
+  first: TokenUsage | undefined,
+  second: TokenUsage | undefined,
+): TokenUsage | undefined {
+  if (!first) return second;
+  if (!second) return first;
+  return sumUsage([first, second]);
+}
+
 /** Sums usage across messages for a chat-level total. */
 export function sumUsage(usages: (TokenUsage | undefined)[]): TokenUsage {
   return usages.reduce<TokenUsage>(

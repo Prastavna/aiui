@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   AlertTriangle,
+  ArrowRight,
   Asterisk,
   Check,
   ChevronRight,
@@ -19,9 +20,15 @@ import { useProvidersStore } from "@/stores/providers";
 import { useSettingsStore } from "@/stores/settings";
 import MessageBody from "./MessageBody.vue";
 
-const props = defineProps<{ message: Message; streaming: boolean }>();
+const props = defineProps<{
+  message: Message;
+  streaming: boolean;
+  /** True only for the final message, which is the one a continuation can extend. */
+  canContinue?: boolean;
+}>();
 const emit = defineEmits<{
   regenerate: [id: string];
+  continue: [id: string];
   delete: [id: string];
   edit: [id: string, content: string];
 }>();
@@ -278,6 +285,21 @@ async function copy() {
           @click="emit('regenerate', message.id)"
         >
           <RefreshCw class="size-3.5" />
+        </Button>
+        <Button
+          v-if="!isUser && canContinue && message.content"
+          variant="ghost"
+          size="icon-sm"
+          class="text-muted-foreground hover:text-foreground"
+          :title="
+            message.finishReason === 'length'
+              ? 'Reply was cut off — continue generating'
+              : 'Continue generating'
+          "
+          aria-label="Continue generating"
+          @click="emit('continue', message.id)"
+        >
+          <ArrowRight class="size-3.5" />
         </Button>
         <Button
           variant="ghost"
