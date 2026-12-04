@@ -43,6 +43,10 @@ export const useSettingsStore = defineStore("settings", () => {
     settings.value.defaultModel = model;
   }
 
+  function setFallbackModel(model: ModelRef | null) {
+    settings.value.fallbackModel = model;
+  }
+
   function updateDefaults(patch: Partial<GenerationParams>) {
     settings.value.defaults = { ...settings.value.defaults, ...patch };
   }
@@ -61,6 +65,7 @@ export const useSettingsStore = defineStore("settings", () => {
     setTheme,
     toggleTheme,
     setDefaultModel,
+    setFallbackModel,
     updateDefaults,
     reset,
     replace,

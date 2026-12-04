@@ -10,6 +10,7 @@ import { sessionHeaders } from "./providers/presets";
 import {
   discoverModels,
   explainNetworkError,
+  isRetryableError,
   parseOpenCodeModelId,
   resolveModel,
 } from "./providers/resolve";
@@ -193,6 +194,22 @@ describe("usage helpers", () => {
       totalTokens: 43,
       reasoningTokens: 2,
     });
+  });
+});
+
+describe("isRetryableError", () => {
+  it("treats rate limits, overload and network failures as retryable", () => {
+    expect(isRetryableError(new Error("429 Too Many Requests"))).toBe(true);
+    expect(isRetryableError(new Error("503 Service Unavailable"))).toBe(true);
+    expect(isRetryableError(new Error("The model is overloaded"))).toBe(true);
+    expect(isRetryableError(new Error("Failed to fetch"))).toBe(true);
+    expect(isRetryableError(new Error("request timed out"))).toBe(true);
+  });
+
+  it("does not retry configuration mistakes", () => {
+    expect(isRetryableError(new Error("401 Unauthorized — invalid api key"))).toBe(false);
+    expect(isRetryableError(new Error("404 model not found"))).toBe(false);
+    expect(isRetryableError(new Error("400 Bad Request"))).toBe(false);
   });
 });
 

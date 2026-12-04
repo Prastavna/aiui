@@ -119,6 +119,8 @@ export interface Chat {
 export interface AppSettings {
   theme: "light" | "dark" | "system";
   defaultModel: ModelRef | null;
+  /** Retried once when the selected model fails before producing any text. */
+  fallbackModel: ModelRef | null;
   defaults: GenerationParams;
   sendOnEnter: boolean;
   /** Number of prior messages sent as context; 0 means the whole chat. */

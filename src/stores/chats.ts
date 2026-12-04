@@ -4,7 +4,7 @@ import { buildModelMessages, deriveTitle, streamAssistant } from "@/lib/chat-eng
 import * as db from "@/lib/db";
 import { clearDrafts, deleteDraft } from "@/lib/drafts";
 import { sessionHeaders } from "@/lib/providers/presets";
-import { explainNetworkError } from "@/lib/providers/resolve";
+import { explainNetworkError, isRetryableError } from "@/lib/providers/resolve";
 import { showToast } from "@/lib/toast";
 import type {
   Attachment,
@@ -215,7 +215,12 @@ export const useChatsStore = defineStore("chats", () => {
    * When `existing` is supplied, the turn streams into that message instead of
    * appending a new one. Regenerate uses this to add a variant in place.
    */
-  async function runTurn(input: Chat, existing?: Message, fallbackVariant?: number) {
+  async function runTurn(
+    input: Chat,
+    existing?: Message,
+    fallbackVariant?: number,
+    allowFallback = true,
+  ) {
     // A chat created before any model existed keeps model: null, while the
     // header picker displays the global default in its place. Honour the same
     // fallback here, so the model the user can see selected is the one that
@@ -306,6 +311,36 @@ export const useChatsStore = defineStore("chats", () => {
           messages.value = messages.value.filter((m) => m.id !== live.id);
         }
       } else {
+        const fallback = settingsStore.settings.fallbackModel;
+        const sameModel =
+          !fallback ||
+          !modelRef ||
+          (fallback.providerId === modelRef.providerId && fallback.modelId === modelRef.modelId);
+        const canFallback =
+          allowFallback &&
+          fallback !== null &&
+          !sameModel &&
+          !live.content.trim() &&
+          Boolean(providersStore.byId(fallback.providerId)) &&
+          isRetryableError(error);
+
+        if (canFallback && fallback) {
+          showToast(`Retrying with ${providersStore.labelFor(fallback)}`);
+          if (existing) {
+            // Keep the same message/variant, just change which model fills it.
+            live.model = fallback;
+            live.error = undefined;
+            syncActiveVariant(live);
+            await runTurn({ ...chat, model: fallback }, existing, fallbackVariant, false);
+          } else {
+            // The first attempt produced nothing, so replace the shell rather
+            // than leaving an empty assistant bubble above the retry.
+            messages.value = messages.value.filter((m) => m.id !== live.id);
+            await runTurn({ ...chat, model: fallback }, undefined, undefined, false);
+          }
+          return;
+        }
+
         const provider = modelRef ? providersStore.byId(modelRef.providerId) : undefined;
         live.error = explainNetworkError(error, provider?.baseUrl ?? "");
         syncActiveVariant(live);

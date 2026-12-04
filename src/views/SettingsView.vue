@@ -366,6 +366,30 @@ const sectionLinkClass = (id: string) =>
               />
             </div>
 
+            <div class="flex flex-col gap-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <Label>Fallback model</Label>
+                <Button
+                  v-if="settingsStore.settings.fallbackModel"
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-xs text-muted-foreground"
+                  @click="settingsStore.setFallbackModel(null)"
+                >
+                  Clear
+                </Button>
+              </div>
+              <ModelPicker
+                :model-value="settingsStore.settings.fallbackModel"
+                aria-label="Fallback model"
+                @update:model-value="(value: ModelRef) => settingsStore.setFallbackModel(value)"
+              />
+              <p class="text-xs leading-5 text-muted-foreground">
+                If the selected model fails before producing any text — rate limits, outages, a
+                blocked origin — retry once with this model.
+              </p>
+            </div>
+
             <div class="grid gap-3 sm:grid-cols-3">
               <div class="flex flex-col gap-1.5">
                 <Label for="default-temperature">Temperature</Label>

@@ -323,6 +323,40 @@ async function toError(response: Response): Promise<Error> {
 }
 
 /**
+ * Whether trying a different model has a chance of working.
+ *
+ * Auth, bad-request and missing-model failures are configuration problems and
+ * will fail the same way elsewhere. Rate limits, timeouts, overload and plain
+ * network/CORS failures are worth one fallback attempt.
+ */
+export function isRetryableError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  const text = message.toLowerCase();
+
+  // Browser-level failures carry no status: CORS, offline, or a dead server.
+  if (
+    text.includes("failed to fetch") ||
+    text.includes("networkerror") ||
+    text.includes("load failed") ||
+    text.includes("fetch failed") ||
+    text.includes("econnreset") ||
+    text.includes("etimedout")
+  ) {
+    return true;
+  }
+
+  if (/\b(408|409|425|429|500|502|503|504|529)\b/.test(message)) return true;
+
+  return (
+    text.includes("rate limit") ||
+    text.includes("overloaded") ||
+    text.includes("timed out") ||
+    text.includes("timeout") ||
+    text.includes("temporarily unavailable")
+  );
+}
+
+/**
  * A failed fetch with no status is almost always CORS or a dead local server,
  * and the browser deliberately hides which. Say so instead of surfacing the
  * bare "Failed to fetch".

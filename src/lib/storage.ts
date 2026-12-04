@@ -14,6 +14,7 @@ const PROVIDERS_KEY = "aiui:providers:v1";
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
   defaultModel: null,
+  fallbackModel: null,
   defaults: {
     temperature: null,
     maxOutputTokens: null,
