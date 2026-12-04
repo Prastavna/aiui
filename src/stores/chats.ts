@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { buildModelMessages, deriveTitle, streamAssistant } from "@/lib/chat-engine";
 import * as db from "@/lib/db";
+import { clearDrafts, deleteDraft } from "@/lib/drafts";
 import { sessionHeaders } from "@/lib/providers/presets";
 import { explainNetworkError } from "@/lib/providers/resolve";
 import type { Attachment, Chat, GenerationParams, Message, ModelRef } from "@/lib/types";
@@ -103,6 +104,7 @@ export const useChatsStore = defineStore("chats", () => {
 
     const removedMessages = await db.listMessages(id);
     await db.deleteChat(id);
+    deleteDraft(id);
     chats.value = chats.value.filter((candidate) => candidate.id !== id);
     if (activeId.value === id) {
       activeId.value = null;
@@ -122,6 +124,7 @@ export const useChatsStore = defineStore("chats", () => {
   async function deleteAll() {
     stop();
     await db.deleteAllChats();
+    clearDrafts();
     chats.value = [];
     messages.value = [];
     activeId.value = null;

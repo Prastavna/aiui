@@ -340,6 +340,7 @@ async function newChat() {
 
   <Composer
     ref="composer"
+    :draft-key="chatsStore.activeId"
     :streaming="chatsStore.streaming"
     :disabled="!hasProviders"
     :disabled-reason="noModelsReason"

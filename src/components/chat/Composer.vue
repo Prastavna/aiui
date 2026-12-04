@@ -3,6 +3,7 @@ import { ArrowUp, Mic, Paperclip, Square, X } from "lucide-vue-next";
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from "vue";
 import Button from "@/components/ui/Button.vue";
 import { classifyAttachment, unsupportedAttachmentReason } from "@/lib/attachments";
+import { readDraft, writeDraft } from "@/lib/drafts";
 import {
   type DictationHandle,
   insertTranscript,
@@ -19,6 +20,8 @@ const props = defineProps<{
   disabled: boolean;
   /** Shown in place of the prompt so a blocked composer explains itself. */
   disabledReason?: string | null;
+  /** Chat the draft belongs to; null means the not-yet-created chat. */
+  draftKey: string | null;
 }>();
 const emit = defineEmits<{
   send: [text: string, attachments: Attachment[]];
@@ -96,6 +99,53 @@ watch(text, async () => {
   element.style.height = "auto";
   element.style.height = `${Math.min(element.scrollHeight, 240)}px`;
 });
+
+/**
+ * Drafts are written on a short delay, then flushed synchronously when the
+ * chat changes. The sync flush matters: loading the next chat's draft must not
+ * be what gets saved under the previous chat's key.
+ */
+let draftTimer: ReturnType<typeof setTimeout> | null = null;
+let loadingDraft = false;
+
+function cancelDraftTimer() {
+  if (!draftTimer) return;
+  clearTimeout(draftTimer);
+  draftTimer = null;
+}
+
+function flushDraft(key: string | null = props.draftKey) {
+  cancelDraftTimer();
+  if (loadingDraft) return;
+  writeDraft(key, text.value);
+}
+
+watch(text, (value) => {
+  if (loadingDraft) return;
+  cancelDraftTimer();
+  draftTimer = setTimeout(() => {
+    draftTimer = null;
+    writeDraft(props.draftKey, value);
+  }, 250);
+});
+
+watch(
+  () => props.draftKey,
+  (next, previous) => {
+    // `previous` is written before the next key is read, so the two never mix.
+    cancelDraftTimer();
+    if (previous !== undefined) writeDraft(previous, text.value);
+
+    loadingDraft = true;
+    text.value = readDraft(next);
+    void nextTick(() => {
+      loadingDraft = false;
+    });
+  },
+  { immediate: true, flush: "sync" },
+);
+
+onUnmounted(() => flushDraft());
 
 async function addFiles(files: FileList | File[]) {
   for (const file of Array.from(files)) {
@@ -223,6 +273,8 @@ function submit() {
   emit("send", text.value, attachments.value);
   text.value = "";
   attachments.value = [];
+  cancelDraftTimer();
+  writeDraft(props.draftKey, "");
 }
 
 function onKeydown(event: KeyboardEvent) {
