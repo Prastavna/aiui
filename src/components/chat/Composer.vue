@@ -436,6 +436,7 @@ defineExpose({ fill, focus });
             ? "Enter to send · Shift+Enter for a new line"
             : "Ctrl+Enter to send"
         }}
+        · ⌘K commands
       </p>
     </div>
   </div>

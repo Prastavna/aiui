@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
+import CommandPalette from "@/components/CommandPalette.vue";
 import Sidebar from "@/components/Sidebar.vue";
 import ToastHost from "@/components/ui/ToastHost.vue";
+import { togglePalette } from "@/lib/palette";
 import { activeToast, runToastAction } from "@/lib/toast";
 import { useChatsStore } from "@/stores/chats";
 import { useSettingsStore } from "@/stores/settings";
@@ -11,6 +13,7 @@ import { useSettingsStore } from "@/stores/settings";
 useSettingsStore();
 const chatsStore = useChatsStore();
 const route = useRoute();
+const router = useRouter();
 
 /** The tab strip should name the conversation, not just the app. */
 const pageTitle = computed(() => {
@@ -65,10 +68,25 @@ function isEditable(target: EventTarget | null): boolean {
 function onKeydown(event: KeyboardEvent) {
   if (event.key === "Escape" && sidebarOpen.value) sidebarOpen.value = false;
 
+  const modifier = event.metaKey || event.ctrlKey;
+  const key = event.key.toLowerCase();
+
+  // Cmd/Ctrl+K is the app-wide command palette, even from a text field.
+  if (modifier && !event.shiftKey && key === "k") {
+    event.preventDefault();
+    togglePalette();
+    return;
+  }
+
+  if (modifier && event.shiftKey && key === "o") {
+    event.preventDefault();
+    void chatsStore.createChat().then((chat) => router.push(`/chat/${chat.id}`));
+    return;
+  }
+
   // Cmd/Ctrl+Z reaches the toast's undo from anywhere that isn't a text field.
-  const undoChord =
-    (event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "z";
-  if (undoChord && activeToast.value?.action && !isEditable(event.target)) {
+  if (modifier && !event.shiftKey && key === "z" && activeToast.value?.action) {
+    if (isEditable(event.target)) return;
     event.preventDefault();
     void runToastAction();
   }
@@ -138,5 +156,6 @@ onUnmounted(() => {
     </main>
   </div>
 
+  <CommandPalette />
   <ToastHost />
 </template>

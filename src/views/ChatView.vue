@@ -2,6 +2,7 @@
 import {
   ArrowDown,
   Code2,
+  Command,
   FileText,
   Lightbulb,
   Mail,
@@ -17,6 +18,7 @@ import MessageItem from "@/components/chat/MessageItem.vue";
 import ModelPicker from "@/components/chat/ModelPicker.vue";
 import ParamsPanel from "@/components/chat/ParamsPanel.vue";
 import Button from "@/components/ui/Button.vue";
+import { openPalette } from "@/lib/palette";
 import { describeNoModels } from "@/lib/providers/availability";
 import { showToast } from "@/lib/toast";
 import type { Attachment, ModelRef } from "@/lib/types";
@@ -196,6 +198,16 @@ async function newChat() {
     />
 
     <div class="ml-auto flex items-center gap-1">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="size-11 md:size-9"
+        title="Command palette (⌘K)"
+        aria-label="Command palette"
+        @click="openPalette"
+      >
+        <Command class="size-4" />
+      </Button>
       <Button
         variant="ghost"
         size="icon-sm"
