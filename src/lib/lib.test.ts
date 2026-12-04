@@ -14,6 +14,7 @@ import {
   parseOpenCodeModelId,
   resolveModel,
 } from "./providers/resolve";
+import { readShareIntent } from "./share";
 import { describeSpeechError, insertTranscript, isSpeechSupported } from "./speech";
 import type { Message, ProviderConfig } from "./types";
 import {
@@ -194,6 +195,27 @@ describe("usage helpers", () => {
       totalTokens: 43,
       reasoningTokens: 2,
     });
+  });
+});
+
+describe("readShareIntent", () => {
+  it("combines shared text and URL", () => {
+    expect(readShareIntent("?text=Hello&url=https%3A%2F%2Fexample.com")).toEqual({
+      title: "",
+      prompt: "Hello\n\nhttps://example.com",
+    });
+  });
+
+  it("falls back to the title when there is no body", () => {
+    expect(readShareIntent("?title=Interesting%20read")).toEqual({
+      title: "Interesting read",
+      prompt: "Interesting read",
+    });
+  });
+
+  it("returns null for an ordinary visit", () => {
+    expect(readShareIntent("")).toBeNull();
+    expect(readShareIntent("?utm_source=x")).toBeNull();
   });
 });
 

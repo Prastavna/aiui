@@ -24,6 +24,7 @@ import ParamsPanel from "@/components/chat/ParamsPanel.vue";
 import Button from "@/components/ui/Button.vue";
 import { openPalette } from "@/lib/palette";
 import { describeNoModels } from "@/lib/providers/availability";
+import { takeShareIntent } from "@/lib/share";
 import { showToast } from "@/lib/toast";
 import type { Attachment, ModelRef } from "@/lib/types";
 import { useChatsStore } from "@/stores/chats";
@@ -231,7 +232,17 @@ function onWindowKeydown(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener("keydown", onWindowKeydown));
+onMounted(async () => {
+  window.addEventListener("keydown", onWindowKeydown);
+
+  // Another app shared text into the PWA; drop it into the composer unsent.
+  const intent = takeShareIntent();
+  if (!intent) return;
+  await nextTick();
+  composer.value?.fill(intent.prompt);
+  showToast("Shared content added to your message");
+});
+
 onUnmounted(() => window.removeEventListener("keydown", onWindowKeydown));
 
 async function onSend(text: string, attachments: Attachment[]) {
