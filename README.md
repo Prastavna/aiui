@@ -17,6 +17,31 @@ vp run build  # production build to dist/
 The build is a static bundle using hash routing, so `dist/` can be served from
 any static host or opened directly.
 
+## Everyday use
+
+- **Keyboard.** `Cmd/Ctrl+K` opens the command palette — jump to a chat, start
+  a new one, open settings, switch the theme, or export the open chat.
+  `Cmd/Ctrl+Shift+O` starts a new chat and `Cmd/Ctrl+F` finds text in the open
+  conversation. `Enter` sends and `Shift+Enter` adds a line (invert that in
+  Settings → Appearance).
+- **Drafts** are kept per chat, including the not-yet-sent chat, so switching
+  conversations or reloading does not lose what you typed.
+- **Regenerate keeps the old answer.** Each assistant turn can hold several
+  variants; use the ‹ n/m › control under a reply to switch. Switching a
+  variant removes later messages, since they answered a different reply, and
+  offers Undo.
+- **Continue** extends a reply that stopped early (max tokens, or just a short
+  answer) without creating a separate message.
+- **Usage.** Replies show input/output token counts, plus a cost estimate when
+  the provider has prices set. Chat settings shows a context-budget meter when
+  you enter the model's context size.
+- **Pin** important chats from the sidebar menu; they group at the top. The
+  same menu exports one chat as Markdown.
+- **Prompts** saved in Settings → Prompts are available from the bookmark
+  button in the composer, which inserts one at the caret.
+- **Fallback model.** Set one in Settings → Defaults; a rate limit, timeout,
+  overload, or network failure before any text is retried once with it.
+
 ## Installable app (PWA)
 
 A production build is installable from any HTTPS host (or `localhost` via
@@ -24,7 +49,9 @@ A production build is installable from any HTTPS host (or `localhost` via
 worker that precaches the app shell and every hashed asset. Offline, the
 interface and local history still work; provider requests still need the network.
 
-- `public/manifest.json` — app name, colours, icons, and New chat/Settings shortcuts.
+- `public/manifest.json` — app name, colours, icons, New chat/Settings shortcuts,
+  and a Web Share Target that turns text shared from another app into an
+  unsent draft.
 - `public/sw.js` — cache-first static assets, network-first navigation, and an
   offline fallback to the cached shell.
 - `vite.config.ts` — stamps the service worker with Vite's asset manifest and a
@@ -129,14 +156,21 @@ src/
     types.ts              shared domain types
     db.ts                 IndexedDB: chats, messages, attachment blobs, search
     storage.ts            localStorage: settings and provider configs
+    drafts.ts             per-chat composer drafts in localStorage
+    attachments.ts        classify a file as image, text or unsupported
+    export.ts             one chat → Markdown, safe filenames, downloads
+    share.ts              Web Share Target query parsing
+    usage.ts              token formatting, cost estimates, context totals
+    palette.ts            shared command-palette open state
     speech.ts             browser dictation (Web Speech API) wrapper
     chat-engine.ts        message → AI SDK conversion, streaming
     markdown.ts           markdown-it + Shiki, sanitized rendering
     providers/
       presets.ts          the provider registry
-      resolve.ts          config → AI SDK model, discovery, error explanation
+      resolve.ts          config → AI SDK model, discovery, errors, fallback
   stores/                 Pinia: providers, chats, settings
   components/
+    CommandPalette.vue    Cmd/Ctrl+K launcher for chats and actions
     ui/                   shadcn-vue primitives on reka-ui
     chat/                 composer, message list, model picker, params
     settings/             provider cards
@@ -152,5 +186,11 @@ src/
 - Shiki uses the JavaScript regex engine and a fixed set of ~20 grammars, which
   keeps Oniguruma's WASM payload out of the bundle. The language list is in
   `src/lib/markdown.ts`.
+- Regenerated replies keep their variants on the assistant message; the active
+  variant is mirrored onto the message's own fields so every read path stays
+  simple.
+- Token counts come from provider usage metadata. Cost is only an estimate and
+  appears when a provider has prices configured.
 - Exports are JSON. Image attachments are not included, since blobs don't
-  survive JSON serialization.
+  survive JSON serialization. Individual chats can also be exported as Markdown
+  from the sidebar menu.
