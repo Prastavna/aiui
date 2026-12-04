@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Download,
   Lock,
   MessageSquarePlus,
   Moon,
@@ -15,7 +16,8 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import BrandMark from "@/components/BrandMark.vue";
 import Button from "@/components/ui/Button.vue";
-import { searchChats } from "@/lib/db";
+import { listMessages, searchChats } from "@/lib/db";
+import { chatToMarkdown, downloadText, exportFileName } from "@/lib/export";
 import { showToast } from "@/lib/toast";
 import type { Chat } from "@/lib/types";
 import { cn, relativeBucket } from "@/lib/utils";
@@ -107,6 +109,19 @@ async function commitRename() {
   if (!renamingId.value) return;
   await chatsStore.renameChat(renamingId.value, renameDraft.value);
   renamingId.value = null;
+}
+
+async function exportChat(chat: Chat) {
+  menuOpenId.value = null;
+  try {
+    const messages = await listMessages(chat.id);
+    downloadText(exportFileName(chat.title, "md"), chatToMarkdown(chat, messages));
+    showToast("Chat exported as Markdown");
+  } catch (error) {
+    showToast(
+      `Couldn't export this chat: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 async function remove(id: string) {
@@ -283,6 +298,14 @@ async function remove(id: string) {
               >
                 <Pencil class="size-3.5" />
                 Rename
+              </button>
+              <button
+                type="button"
+                class="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors hover:bg-accent"
+                @click.stop="exportChat(chat)"
+              >
+                <Download class="size-3.5" />
+                Export as Markdown
               </button>
               <button
                 type="button"

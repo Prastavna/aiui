@@ -2,6 +2,7 @@ import { generateText, streamText } from "ai";
 import { describe, expect, it } from "vite-plus/test";
 import { classifyAttachment, unsupportedAttachmentReason } from "./attachments";
 import { buildModelMessages, deriveTitle } from "./chat-engine";
+import { chatToMarkdown, exportFileName, exportFileSlug } from "./export";
 import { initHighlighter, renderMarkdown } from "./markdown";
 import { describeNoModels } from "./providers/availability";
 import { duplicateHeaderNames, type HeaderRow, rowsToHeaders } from "./providers/headers";
@@ -31,6 +32,85 @@ function message(partial: Partial<Message>): Message {
     ...partial,
   };
 }
+
+describe("chatToMarkdown", () => {
+  const chat = {
+    id: "c1",
+    title: "Debug the parser",
+    createdAt: 0,
+    updatedAt: 0,
+    model: null,
+    params: {},
+  };
+
+  it("writes a titled transcript with role headings", () => {
+    const markdown = chatToMarkdown(chat, [
+      message({ id: "1", role: "user", content: "Why does it fail?" }),
+      message({
+        id: "2",
+        role: "assistant",
+        content: "Because the input is empty.",
+        model: { providerId: "p1", modelId: "gpt-test" },
+      }),
+    ]);
+
+    expect(markdown).toContain("# Debug the parser");
+    expect(markdown).toContain("## You\n\nWhy does it fail?");
+    expect(markdown).toContain("## Assistant");
+    expect(markdown).toContain("_Model: `gpt-test`_");
+  });
+
+  it("folds reasoning into a details block and keeps errors", () => {
+    const markdown = chatToMarkdown(chat, [
+      message({
+        id: "1",
+        role: "assistant",
+        content: "Done.",
+        reasoning: "Step one, step two.",
+        error: "stream failed",
+      }),
+    ]);
+
+    expect(markdown).toContain("<summary>Reasoning</summary>");
+    expect(markdown).toContain("Step one, step two.");
+    expect(markdown).toContain("> **Error:** stream failed");
+  });
+
+  it("names attachments without dumping their contents", () => {
+    const markdown = chatToMarkdown(chat, [
+      message({
+        id: "1",
+        content: "see file",
+        attachments: [
+          {
+            id: "a1",
+            name: "main.ts",
+            mediaType: "text/plain",
+            size: 10,
+            kind: "text",
+            text: "secret contents",
+          },
+        ],
+      }),
+    ]);
+
+    expect(markdown).toContain("_Attachments: main.ts_");
+    expect(markdown).not.toContain("secret contents");
+  });
+});
+
+describe("export filenames", () => {
+  it("slugifies titles for the filesystem", () => {
+    expect(exportFileSlug("How do I… fix this?")).toBe("how-do-i-fix-this");
+    expect(exportFileSlug("   ")).toBe("chat");
+    expect(exportFileSlug("Café déjà vu")).toBe("cafe-deja-vu");
+  });
+
+  it("adds the date and extension", () => {
+    const name = exportFileName("My chat", "md");
+    expect(name).toMatch(/^my-chat-\d{4}-\d{2}-\d{2}\.md$/);
+  });
+});
 
 describe("usage helpers", () => {
   it("normalises missing fields to zero and drops empty usage", () => {
