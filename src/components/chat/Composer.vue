@@ -2,6 +2,7 @@
 import { ArrowUp, Mic, Paperclip, Square, X } from "lucide-vue-next";
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from "vue";
 import Button from "@/components/ui/Button.vue";
+import { classifyAttachment, unsupportedAttachmentReason } from "@/lib/attachments";
 import {
   type DictationHandle,
   insertTranscript,
@@ -98,9 +99,14 @@ watch(text, async () => {
 
 async function addFiles(files: FileList | File[]) {
   for (const file of Array.from(files)) {
-    const isImage = file.type.startsWith("image/");
+    const kind = classifyAttachment(file);
 
-    if (isImage) {
+    if (kind === "unsupported") {
+      showToast(unsupportedAttachmentReason(file));
+      continue;
+    }
+
+    if (kind === "image") {
       attachments.value.push({
         id: uid(),
         name: file.name || "pasted-image.png",
@@ -112,15 +118,14 @@ async function addFiles(files: FileList | File[]) {
       continue;
     }
 
+    // Reading a huge file into memory and inlining it would blow the context
+    // window long before it reached the model.
     if (file.size > MAX_TEXT_BYTES) {
-      attachments.value.push({
-        id: uid(),
-        name: `${file.name} (too large — ${formatBytes(file.size)})`,
-        mediaType: file.type || "text/plain",
-        size: file.size,
-        kind: "text",
-        text: "",
-      });
+      showToast(
+        `${file.name} is ${formatBytes(file.size)}. Text attachments are capped at ${formatBytes(
+          MAX_TEXT_BYTES,
+        )}.`,
+      );
       continue;
     }
 

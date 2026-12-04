@@ -1,5 +1,6 @@
 import { generateText, streamText } from "ai";
 import { describe, expect, it } from "vite-plus/test";
+import { classifyAttachment, unsupportedAttachmentReason } from "./attachments";
 import { buildModelMessages, deriveTitle } from "./chat-engine";
 import { initHighlighter, renderMarkdown } from "./markdown";
 import { describeNoModels } from "./providers/availability";
@@ -29,6 +30,35 @@ function message(partial: Partial<Message>): Message {
     ...partial,
   };
 }
+
+describe("classifyAttachment", () => {
+  const file = (name: string, type: string, size = 10) => ({ name, type, size });
+
+  it("accepts images and text MIME types", () => {
+    expect(classifyAttachment(file("photo.png", "image/png"))).toBe("image");
+    expect(classifyAttachment(file("notes.txt", "text/plain"))).toBe("text");
+    expect(classifyAttachment(file("data.json", "application/json"))).toBe("text");
+  });
+
+  it("falls back to the extension when the MIME type is missing", () => {
+    expect(classifyAttachment(file("main.ts", ""))).toBe("text");
+    expect(classifyAttachment(file("README", ""))).toBe("text");
+    expect(classifyAttachment(file("Dockerfile", "application/octet-stream"))).toBe("text");
+  });
+
+  it("refuses binary formats instead of decoding them as text", () => {
+    expect(classifyAttachment(file("paper.pdf", "application/pdf"))).toBe("unsupported");
+    expect(classifyAttachment(file("report.docx", ""))).toBe("unsupported");
+    expect(classifyAttachment(file("archive.zip", "application/zip"))).toBe("unsupported");
+    expect(classifyAttachment(file("clip.mp3", "audio/mpeg"))).toBe("unsupported");
+  });
+
+  it("explains why a PDF was refused", () => {
+    const reason = unsupportedAttachmentReason(file("paper.pdf", "application/pdf"));
+    expect(reason).toContain("PDF");
+    expect(reason).toContain("paper.pdf");
+  });
+});
 
 describe("deriveTitle", () => {
   it("uses the first line", () => {
