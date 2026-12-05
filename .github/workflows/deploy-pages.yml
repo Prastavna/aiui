@@ -3,6 +3,12 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+    # Documentation-only changes don't affect the built site, so skip the deploy.
+    paths-ignore:
+      - "*.md"
+      - "**/*.md"
+      - "LICENSE"
+      - "docs/**"
   workflow_dispatch:
 
 permissions:
