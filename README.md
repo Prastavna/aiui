@@ -4,6 +4,10 @@ A minimal, client-only AI chat UI. You bring your own provider base URL and API
 key; everything is stored in your browser and requests go straight from the page
 to the provider. There is no backend.
 
+## Showcase
+
+[![aiui on desktop and mobile](docs/screenshots/showcase.png)](docs/screenshots/showcase.png)
+
 ## Running it
 
 ```bash
