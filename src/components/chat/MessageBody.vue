@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { initHighlighter, renderMarkdown } from "@/lib/markdown";
+import { useSettingsStore } from "@/stores/settings";
 
 const props = defineProps<{ content: string }>();
+
+const settingsStore = useSettingsStore();
 
 /**
  * Bumped once Shiki finishes loading so blocks rendered before it was ready
@@ -19,8 +22,9 @@ onMounted(() => {
 
 /**
  * Rendering Markdown plus Shiki for every streamed token is the expensive part
- * of a long reply. Coalesce deltas into ~60ms frames: the first token still
- * appears immediately, and the finished text is flushed on the trailing edge.
+ * of a long reply. Coalesce deltas into ~60ms frames by default: the first
+ * token still appears immediately, and the finished text is flushed on the
+ * trailing edge. The interval is configurable in Advanced settings.
  */
 const renderSource = ref(props.content);
 let renderTimer: ReturnType<typeof setTimeout> | null = null;
@@ -40,7 +44,16 @@ watch(
       renderSource.value = value;
       return;
     }
-    renderTimer ??= setTimeout(flushRender, 60);
+
+    const throttle = Math.max(
+      0,
+      Number(settingsStore.settings.experimental.markdownThrottleMs) || 0,
+    );
+    if (throttle === 0) {
+      renderSource.value = value;
+      return;
+    }
+    renderTimer ??= setTimeout(flushRender, throttle);
   },
 );
 

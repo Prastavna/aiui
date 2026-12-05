@@ -77,6 +77,11 @@ export function deleteDraft(chatId: string): void {
   save(drafts);
 }
 
+/** Number of chats (including the unsaved one) that currently hold a draft. */
+export function countDrafts(): number {
+  return Object.values(load()).filter((draft) => draft.text.trim().length > 0).length;
+}
+
 export function clearDrafts(): void {
   try {
     localStorage.removeItem(DRAFTS_KEY);

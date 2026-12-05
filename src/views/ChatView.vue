@@ -149,11 +149,12 @@ watch(
   { immediate: true },
 );
 
-// Follow the stream only while the user is still parked at the bottom.
+// Follow the stream only while the user is still parked at the bottom, and
+// only when automatic scrolling is enabled in Advanced settings.
 watch(
   () => chatsStore.messages.map((message) => message.content).join(""),
   async () => {
-    if (!pinnedToBottom.value) return;
+    if (!pinnedToBottom.value || !settingsStore.settings.experimental.autoScroll) return;
     await nextTick();
     scrollToBottom("auto");
   },

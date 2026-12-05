@@ -26,6 +26,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   contextLimit: 0,
   contextWindow: 0,
   showUsage: true,
+  changelogSeenVersion: null,
+  experimental: {
+    markdownThrottleMs: 60,
+    autoScroll: true,
+    showDebugMetadata: false,
+  },
 };
 
 function read<T>(key: string, fallback: T): T {
@@ -56,6 +62,9 @@ export function loadSettings(): AppSettings {
     savedPrompts: Array.isArray(stored.savedPrompts)
       ? stored.savedPrompts
       : DEFAULT_SETTINGS.savedPrompts,
+    experimental: { ...DEFAULT_SETTINGS.experimental, ...stored.experimental },
+    changelogSeenVersion:
+      typeof stored.changelogSeenVersion === "string" ? stored.changelogSeenVersion : null,
   };
 }
 

@@ -18,6 +18,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import BrandMark from "@/components/BrandMark.vue";
 import Button from "@/components/ui/Button.vue";
+import { LATEST_CHANGELOG_VERSION } from "@/lib/changelog";
 import { listMessages, searchChats } from "@/lib/db";
 import { chatToMarkdown, downloadText, exportFileName } from "@/lib/export";
 import { showToast } from "@/lib/toast";
@@ -94,6 +95,12 @@ const snippetFor = (id: string) =>
   searchResults.value.find((result) => result.chat.id === id)?.snippet ?? null;
 
 const themeLabel = computed(() => (settingsStore.isDark ? "Light mode" : "Dark mode"));
+
+const changelogUnread = computed(
+  () =>
+    LATEST_CHANGELOG_VERSION !== null &&
+    settingsStore.settings.changelogSeenVersion !== LATEST_CHANGELOG_VERSION,
+);
 
 async function newChat() {
   const chat = await chatsStore.createChat();
@@ -376,6 +383,11 @@ async function remove(id: string) {
         >
           <Settings class="size-4" />
           Settings
+          <span
+            v-if="changelogUnread"
+            class="ml-auto size-1.5 shrink-0 rounded-full bg-foreground"
+            aria-label="Unread changelog"
+          />
         </button>
       </div>
     </div>

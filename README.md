@@ -39,6 +39,9 @@ any static host or opened directly.
   same menu exports one chat as Markdown.
 - **Prompts** saved in Settings → Prompts are available from the bookmark
   button in the composer, which inserts one at the caret.
+- **Settings** are searchable. Advanced holds storage cleanup, diagnostics, raw
+  settings JSON, and experimental rendering options, while Changelog tracks what
+  changed since you last opened it.
 - **Fallback model.** Set one in Settings → Defaults; a rate limit, timeout,
   overload, or network failure before any text is retried once with it.
 
@@ -172,6 +175,7 @@ shared machine. Exports omit keys unless you explicitly opt in.
 ## Layout
 
 ```
+CHANGELOG.md              curated release notes, rendered in Settings → Changelog
 src/
   lib/
     types.ts              shared domain types
@@ -186,6 +190,8 @@ src/
     palette.ts            shared command-palette open state
     speech.ts             browser dictation (Web Speech API) wrapper
     chat-engine.ts        message → AI SDK conversion, streaming
+    changelog.ts          parses CHANGELOG.md for the settings page
+    app-info.ts           injected version, commit, and build time
     markdown.ts           markdown-it + Shiki, sanitized rendering
     providers/
       presets.ts          the provider registry
@@ -196,7 +202,7 @@ src/
     CommandPalette.vue    Cmd/Ctrl+K launcher for chats and actions
     ui/                   shadcn-vue primitives on reka-ui
     chat/                 composer, message list, model picker, params
-    settings/             provider cards
+    settings/             provider cards, advanced, and changelog panels
   views/                  ChatView, SettingsView
 ```
 

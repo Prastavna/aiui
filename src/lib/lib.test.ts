@@ -2,6 +2,7 @@ import { generateText, streamText } from "ai";
 import { describe, expect, it } from "vite-plus/test";
 import { classifyAttachment, unsupportedAttachmentReason } from "./attachments";
 import { buildModelMessages, deriveTitle } from "./chat-engine";
+import { inlineSegments, parseChangelog } from "./changelog";
 import { chatToMarkdown, exportFileName, exportFileSlug } from "./export";
 import { initHighlighter, renderMarkdown } from "./markdown";
 import {
@@ -1004,5 +1005,50 @@ describe("renderMarkdown", () => {
     const html = renderMarkdown("```brainfuck\n+[-<]>\n```");
     expect(html).toContain("md-code");
     expect(html).toContain("+[-&lt;]&gt;");
+  });
+});
+
+describe("changelog", () => {
+  it("parses release headings, dates, sections, and wrapped bullets", () => {
+    const releases = parseChangelog(`# Changelog
+
+## [1.2.0] - 2026-01-02
+
+### Added
+- A feature that wraps
+  onto a second line.
+- Another feature.
+
+### Fixed
+- A bug.
+
+## Unreleased
+
+### Changed
+- Something upcoming.
+`);
+
+    expect(releases).toHaveLength(2);
+    expect(releases[0]).toMatchObject({
+      version: "1.2.0",
+      date: "2026-01-02",
+    });
+    expect(releases[0].sections.map((section) => section.title)).toEqual(["Added", "Fixed"]);
+    expect(releases[0].sections[0].items).toEqual([
+      "A feature that wraps onto a second line.",
+      "Another feature.",
+    ]);
+    expect(releases[1].version).toBe("Unreleased");
+    expect(releases[1].date).toBeNull();
+  });
+
+  it("splits inline code and bold without emitting markup", () => {
+    expect(inlineSegments("Use `Cmd+K` for **search**.")).toEqual([
+      { text: "Use " },
+      { text: "Cmd+K", code: true },
+      { text: " for " },
+      { text: "search", strong: true },
+      { text: "." },
+    ]);
   });
 });

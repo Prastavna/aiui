@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
@@ -9,6 +11,27 @@ import { defineConfig, lazyPlugins } from "vite-plus";
 // Project sites are served from /<repo>/, user sites from /. The Pages workflow
 // passes the right one through from actions/configure-pages.
 const basePath = process.env.PAGES_BASE_PATH ?? "";
+
+const packageJson = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as { version: string };
+
+function gitCommit(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "unknown";
+  }
+}
+
+const buildInfo = {
+  version: packageJson.version,
+  commit: gitCommit(),
+  builtAt: new Date().toISOString(),
+};
 
 /**
  * Stamps public/sw.js with the build's precache list and a content-derived
@@ -78,6 +101,11 @@ function serviceWorkerPlugin() {
 // https://vite.dev/config/
 export default defineConfig({
   base: basePath.endsWith("/") ? basePath : `${basePath}/`,
+  define: {
+    __APP_VERSION__: JSON.stringify(buildInfo.version),
+    __APP_COMMIT__: JSON.stringify(buildInfo.commit),
+    __APP_BUILT_AT__: JSON.stringify(buildInfo.builtAt),
+  },
   build: {
     // Written to .vite/manifest.json and read by the service worker plugin.
     manifest: true,

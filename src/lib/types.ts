@@ -134,6 +134,19 @@ export interface SavedPrompt {
   prompt: string;
 }
 
+/**
+ * Optional knobs that are useful to power users but should not crowd the main
+ * settings. Values are still validated at the point of use.
+ */
+export interface ExperimentalSettings {
+  /** How often streamed Markdown is re-rendered; 0 redraws on every token. */
+  markdownThrottleMs: number;
+  /** Follow the tail of the conversation while a reply streams in. */
+  autoScroll: boolean;
+  /** Show the provider/model id and finish reason under assistant replies. */
+  showDebugMetadata: boolean;
+}
+
 export interface AppSettings {
   theme: "light" | "dark" | "system";
   defaultModel: ModelRef | null;
@@ -148,6 +161,9 @@ export interface AppSettings {
   contextWindow: number;
   /** Show per-message token counts and cost estimates. */
   showUsage: boolean;
+  /** Latest changelog version the user has opened. null means nothing read yet. */
+  changelogSeenVersion: string | null;
+  experimental: ExperimentalSettings;
 }
 
 export interface ExportBundle {

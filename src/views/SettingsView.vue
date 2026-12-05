@@ -1,16 +1,40 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronDown, Download, Lock, Plus, Trash2, Upload } from "lucide-vue-next";
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import {
+  ArrowLeft,
+  Bookmark,
+  ChevronDown,
+  Database,
+  Download,
+  Lock,
+  Monitor,
+  Moon,
+  Palette,
+  Plug,
+  Plus,
+  ScrollText,
+  Search,
+  SlidersHorizontal,
+  Sun,
+  Trash2,
+  Upload,
+  Wrench,
+  X,
+} from "lucide-vue-next";
+import type { Component } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import ModelPicker from "@/components/chat/ModelPicker.vue";
 import AddProviderDialog from "@/components/settings/AddProviderDialog.vue";
+import AdvancedSection from "@/components/settings/AdvancedSection.vue";
+import ChangelogSection from "@/components/settings/ChangelogSection.vue";
 import ProviderCard from "@/components/settings/ProviderCard.vue";
 import Button from "@/components/ui/Button.vue";
 import Input from "@/components/ui/Input.vue";
 import Label from "@/components/ui/Label.vue";
-import Select from "@/components/ui/Select.vue";
 import Switch from "@/components/ui/Switch.vue";
 import Textarea from "@/components/ui/Textarea.vue";
+import { APP_VERSION } from "@/lib/app-info";
+import { LATEST_CHANGELOG_VERSION } from "@/lib/changelog";
 import * as db from "@/lib/db";
 import type { AppSettings, ExportBundle, ModelRef } from "@/lib/types";
 import { useChatsStore } from "@/stores/chats";
@@ -32,14 +56,160 @@ const includeKeys = ref(false);
 /** Separate messages: provider changes happen far from the Data actions. */
 const providerStatus = ref<string | null>(null);
 const dataStatus = ref<string | null>(null);
+const query = ref("");
 
-const sections = [
-  { id: "providers", label: "Providers" },
-  { id: "defaults", label: "Defaults" },
-  { id: "prompts", label: "Prompts" },
-  { id: "appearance", label: "Appearance" },
-  { id: "data", label: "Data" },
+interface SettingsSection {
+  id: string;
+  label: string;
+  icon: Component;
+  keywords: string[];
+}
+
+const sections: SettingsSection[] = [
+  {
+    id: "providers",
+    label: "Providers",
+    icon: Plug,
+    keywords: [
+      "provider",
+      "api key",
+      "key",
+      "model",
+      "base url",
+      "cors",
+      "openai",
+      "anthropic",
+      "google",
+      "openrouter",
+      "ollama",
+      "local",
+    ],
+  },
+  {
+    id: "defaults",
+    label: "Defaults",
+    icon: SlidersHorizontal,
+    keywords: [
+      "model",
+      "temperature",
+      "top p",
+      "max tokens",
+      "system prompt",
+      "context",
+      "fallback",
+      "generation",
+    ],
+  },
+  {
+    id: "prompts",
+    label: "Prompts",
+    icon: Bookmark,
+    keywords: ["prompt", "saved", "template", "composer"],
+  },
+  {
+    id: "appearance",
+    label: "Appearance",
+    icon: Palette,
+    keywords: ["theme", "dark", "light", "system", "enter", "send", "usage", "tokens", "cost"],
+  },
+  {
+    id: "data",
+    label: "Data",
+    icon: Database,
+    keywords: ["export", "import", "backup", "restore", "json", "keys"],
+  },
+  {
+    id: "advanced",
+    label: "Advanced",
+    icon: Wrench,
+    keywords: [
+      "storage",
+      "cleanup",
+      "drafts",
+      "diagnostics",
+      "version",
+      "commit",
+      "browser",
+      "capabilities",
+      "service worker",
+      "updates",
+      "json",
+      "experimental",
+      "throttle",
+      "debug",
+      "auto-scroll",
+      "reset",
+      "erase",
+      "danger",
+    ],
+  },
+  {
+    id: "changelog",
+    label: "Changelog",
+    icon: ScrollText,
+    keywords: ["release", "releases", "notes", "what's new", "version", "updates"],
+  },
 ];
+
+const normalizedQuery = computed(() => query.value.trim().toLowerCase());
+
+const visibleSections = computed(() => {
+  const needle = normalizedQuery.value;
+  if (!needle) return sections;
+  return sections.filter((section) =>
+    `${section.label} ${section.keywords.join(" ")}`.toLowerCase().includes(needle),
+  );
+});
+
+function isVisible(id: string) {
+  return visibleSections.value.some((section) => section.id === id);
+}
+
+const changelogUnread = computed(
+  () =>
+    LATEST_CHANGELOG_VERSION !== null &&
+    settingsStore.settings.changelogSeenVersion !== LATEST_CHANGELOG_VERSION,
+);
+
+const activeSection = ref("providers");
+let observer: IntersectionObserver | null = null;
+
+function setActiveSection(id: string) {
+  activeSection.value = id;
+  // Opening the changelog is what counts as reading it.
+  if (id === "changelog" && changelogUnread.value && LATEST_CHANGELOG_VERSION) {
+    settingsStore.markChangelogSeen(LATEST_CHANGELOG_VERSION);
+  }
+}
+
+onMounted(() => {
+  observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) setActiveSection(entry.target.id);
+      }
+    },
+    { rootMargin: "-15% 0px -70% 0px" },
+  );
+  for (const section of sections) {
+    const element = document.getElementById(section.id);
+    if (element) observer.observe(element);
+  }
+});
+
+onUnmounted(() => observer?.disconnect());
+
+// Keep the active marker on a section that survived the filter.
+watch(visibleSections, (visible) => {
+  if (!visible.length) return;
+  if (!visible.some((section) => section.id === activeSection.value)) {
+    activeSection.value = visible[0].id;
+  }
+});
+
+function goTo(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 const promptTitle = ref("");
 const promptText = ref("");
@@ -57,10 +227,10 @@ const modelCount = computed(() =>
 );
 
 const themeOptions = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-];
+  { value: "system", label: "System", icon: Monitor },
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+] as const;
 
 function onProviderAdded(label: string) {
   providerStatus.value = `${label} added. Expand it to enter your API key.`;
@@ -107,30 +277,6 @@ const contextWindow = computed({
     }
   },
 });
-
-const activeSection = ref("providers");
-let observer: IntersectionObserver | null = null;
-
-onMounted(() => {
-  observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) activeSection.value = entry.target.id;
-      }
-    },
-    { rootMargin: "-15% 0px -70% 0px" },
-  );
-  for (const section of sections) {
-    const element = document.getElementById(section.id);
-    if (element) observer.observe(element);
-  }
-});
-
-onUnmounted(() => observer?.disconnect());
-
-function goTo(id: string) {
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-}
 
 async function exportData() {
   const [chats, messages] = await Promise.all([db.listChats(), db.getAllMessages()]);
@@ -205,12 +351,6 @@ async function importData(event: Event) {
   }
 }
 
-async function clearChats() {
-  if (!confirm("Delete all chats and messages? This cannot be undone.")) return;
-  await chatsStore.deleteAll();
-  dataStatus.value = "All chats deleted.";
-}
-
 function openAddProvider() {
   addOpen.value = true;
 }
@@ -219,6 +359,9 @@ const sectionLinkClass = (id: string) =>
   id === activeSection.value
     ? "bg-accent font-medium text-foreground"
     : "text-muted-foreground hover:bg-accent/60 hover:text-foreground";
+
+const searchInputClass =
+  "h-9 w-full rounded-lg border border-input bg-background pr-8 pl-8 text-sm shadow-xs outline-none transition-[color,box-shadow,border-color] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/20";
 </script>
 
 <template>
@@ -238,47 +381,129 @@ const sectionLinkClass = (id: string) =>
     <div class="min-w-0">
       <h1 class="truncate text-sm font-semibold tracking-tight">Settings</h1>
     </div>
-    <p class="ml-auto hidden text-xs text-muted-foreground sm:block">Saved automatically</p>
+    <p class="ml-auto hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
+      <span>Saved automatically</span>
+      <span class="text-border">·</span>
+      <span class="font-mono">v{{ APP_VERSION }}</span>
+    </p>
   </header>
 
   <div class="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
     <div class="mx-auto max-w-5xl px-4 pt-3 pb-10 sm:px-6 lg:flex lg:gap-10 lg:pt-6">
-      <!-- Section nav: scrollable pills on mobile, sticky rail on desktop. -->
+      <!-- Section nav: search plus scrollable pills on mobile. -->
       <nav
         aria-label="Settings sections"
-        class="sticky top-0 z-10 -mx-4 mb-4 flex gap-1 overflow-x-auto border-b border-border bg-background/95 px-4 py-2 backdrop-blur no-scrollbar lg:hidden"
+        class="sticky top-0 z-20 -mx-4 mb-4 border-b border-border bg-background/95 px-4 py-2 backdrop-blur lg:hidden"
       >
-        <button
-          v-for="section in sections"
-          :key="section.id"
-          type="button"
-          class="shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
-          :class="sectionLinkClass(section.id)"
-          @click="goTo(section.id)"
-        >
-          {{ section.label }}
-        </button>
+        <div class="relative">
+          <Search
+            class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <input
+            v-model="query"
+            type="search"
+            aria-label="Search settings"
+            placeholder="Search settings"
+            :class="searchInputClass"
+          />
+          <button
+            v-if="query"
+            type="button"
+            class="absolute top-1/2 right-0.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            aria-label="Clear settings search"
+            @click="query = ''"
+          >
+            <X class="size-3.5" />
+          </button>
+        </div>
+
+        <div class="no-scrollbar mt-2 flex gap-1 overflow-x-auto">
+          <button
+            v-for="section in visibleSections"
+            :key="section.id"
+            type="button"
+            class="flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors"
+            :class="sectionLinkClass(section.id)"
+            :aria-current="section.id === activeSection ? 'true' : undefined"
+            @click="goTo(section.id)"
+          >
+            <component :is="section.icon" class="size-3.5 shrink-0" />
+            {{ section.label }}
+            <span
+              v-if="section.id === 'changelog' && changelogUnread"
+              class="size-1.5 rounded-full bg-foreground"
+              aria-label="Unread changes"
+            />
+          </button>
+        </div>
       </nav>
 
+      <!-- Desktop rail: the same search and sections, sticky beside the content. -->
       <nav
         aria-label="Settings sections"
-        class="sticky top-6 hidden h-fit w-40 shrink-0 flex-col gap-1 lg:flex"
+        class="sticky top-6 hidden h-fit w-44 shrink-0 flex-col gap-1 lg:flex"
       >
+        <div class="relative mb-2">
+          <Search
+            class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <input
+            v-model="query"
+            type="search"
+            aria-label="Search settings"
+            placeholder="Search settings"
+            :class="searchInputClass"
+          />
+          <button
+            v-if="query"
+            type="button"
+            class="absolute top-1/2 right-0.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            aria-label="Clear settings search"
+            @click="query = ''"
+          >
+            <X class="size-3.5" />
+          </button>
+        </div>
+
         <button
-          v-for="section in sections"
+          v-for="section in visibleSections"
           :key="section.id"
           type="button"
-          class="rounded-lg px-3 py-2 text-left text-sm transition-colors"
+          class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25"
           :class="sectionLinkClass(section.id)"
+          :aria-current="section.id === activeSection ? 'true' : undefined"
           @click="goTo(section.id)"
         >
-          {{ section.label }}
+          <component :is="section.icon" class="size-4 shrink-0" />
+          <span class="min-w-0 flex-1 truncate">{{ section.label }}</span>
+          <span
+            v-if="section.id === 'changelog' && changelogUnread"
+            class="size-1.5 shrink-0 rounded-full bg-foreground"
+            aria-label="Unread changes"
+          />
         </button>
       </nav>
 
       <div class="flex min-w-0 max-w-2xl flex-1 flex-col gap-10">
+        <div
+          v-if="!visibleSections.length"
+          class="rounded-xl border border-dashed border-input px-4 py-10 text-center"
+        >
+          <p class="text-sm font-medium">No settings match “{{ query.trim() }}”.</p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Try a provider name, a control like “temperature”, or “changelog”.
+          </p>
+          <Button variant="outline" size="sm" class="mt-3" @click="query = ''">
+            Clear search
+          </Button>
+        </div>
+
         <!-- Providers -->
-        <section id="providers" class="scroll-mt-16">
+        <section
+          v-show="isVisible('providers')"
+          id="providers"
+          class="scroll-mt-28 lg:scroll-mt-16"
+        >
           <div>
             <h2 class="text-base font-semibold tracking-tight">Providers</h2>
             <p class="mt-1 text-sm leading-6 text-muted-foreground">
@@ -358,7 +583,7 @@ const sectionLinkClass = (id: string) =>
         </section>
 
         <!-- Defaults -->
-        <section id="defaults" class="scroll-mt-16">
+        <section v-show="isVisible('defaults')" id="defaults" class="scroll-mt-28 lg:scroll-mt-16">
           <div>
             <h2 class="text-base font-semibold tracking-tight">Defaults</h2>
             <p class="mt-1 text-sm leading-6 text-muted-foreground">
@@ -469,7 +694,7 @@ const sectionLinkClass = (id: string) =>
         </section>
 
         <!-- Prompts -->
-        <section id="prompts" class="scroll-mt-16">
+        <section v-show="isVisible('prompts')" id="prompts" class="scroll-mt-28 lg:scroll-mt-16">
           <div>
             <h2 class="text-base font-semibold tracking-tight">Prompts</h2>
             <p class="mt-1 text-sm leading-6 text-muted-foreground">
@@ -542,24 +767,46 @@ const sectionLinkClass = (id: string) =>
         </section>
 
         <!-- Appearance -->
-        <section id="appearance" class="scroll-mt-16">
-          <h2 class="text-base font-semibold tracking-tight">Appearance</h2>
+        <section
+          v-show="isVisible('appearance')"
+          id="appearance"
+          class="scroll-mt-28 lg:scroll-mt-16"
+        >
+          <div>
+            <h2 class="text-base font-semibold tracking-tight">Appearance</h2>
+            <p class="mt-1 text-sm leading-6 text-muted-foreground">
+              Theme and display preferences for this browser.
+            </p>
+          </div>
 
           <div
             class="mt-4 flex flex-col gap-4 rounded-xl border border-border bg-card p-4 shadow-xs"
           >
-            <div class="flex items-center justify-between gap-4">
-              <Label for="theme">Theme</Label>
-              <Select
-                id="theme"
-                :model-value="settingsStore.settings.theme"
-                :options="themeOptions"
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <Label>Theme</Label>
+              <div
+                role="radiogroup"
                 aria-label="Theme"
-                class="w-40"
-                @update:model-value="
-                  (value) => settingsStore.setTheme(value as AppSettings['theme'])
-                "
-              />
+                class="grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/40 p-0.5 sm:w-64"
+              >
+                <button
+                  v-for="option in themeOptions"
+                  :key="option.value"
+                  type="button"
+                  role="radio"
+                  :aria-checked="settingsStore.settings.theme === option.value"
+                  class="flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25"
+                  :class="
+                    settingsStore.settings.theme === option.value
+                      ? 'bg-background text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  "
+                  @click="settingsStore.setTheme(option.value)"
+                >
+                  <component :is="option.icon" class="size-3.5" />
+                  {{ option.label }}
+                </button>
+              </div>
             </div>
 
             <div class="flex items-center justify-between gap-4 border-t border-border pt-4">
@@ -585,7 +832,7 @@ const sectionLinkClass = (id: string) =>
         </section>
 
         <!-- Data -->
-        <section id="data" class="scroll-mt-16">
+        <section v-show="isVisible('data')" id="data" class="scroll-mt-28 lg:scroll-mt-16">
           <div>
             <h2 class="text-base font-semibold tracking-tight">Data</h2>
             <p class="mt-1 text-sm leading-6 text-muted-foreground">
@@ -622,9 +869,6 @@ const sectionLinkClass = (id: string) =>
                 class="hidden"
                 @change="importData"
               />
-              <Button variant="outline" class="text-destructive sm:ml-auto" @click="clearChats">
-                Delete all chats
-              </Button>
             </div>
 
             <p
@@ -635,8 +879,23 @@ const sectionLinkClass = (id: string) =>
             >
               {{ dataStatus }}
             </p>
+
+            <p class="border-t border-border pt-4 text-xs leading-5 text-muted-foreground">
+              Looking for storage cleanup or reset tools?
+              <button
+                type="button"
+                class="font-medium text-foreground underline underline-offset-4 hover:no-underline"
+                @click="goTo('advanced')"
+              >
+                Open Advanced
+              </button>
+              .
+            </p>
           </div>
         </section>
+
+        <AdvancedSection v-show="isVisible('advanced')" />
+        <ChangelogSection v-show="isVisible('changelog')" />
       </div>
     </div>
   </div>

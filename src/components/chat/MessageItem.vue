@@ -118,6 +118,20 @@ const usage = computed(() => {
   };
 });
 
+/** Opt-in diagnostics, useful when a provider returns an unexpected stop reason. */
+const debugInfo = computed(() => {
+  if (isUser.value || !settingsStore.settings.experimental.showDebugMetadata) return null;
+  const model = props.message.model;
+  const parts = [
+    model ? `${model.providerId}/${model.modelId}` : "no model",
+    props.message.finishReason ? `finish: ${props.message.finishReason}` : null,
+    props.message.activeVariant !== undefined
+      ? `variant: ${props.message.activeVariant + 1}`
+      : null,
+  ];
+  return parts.filter(Boolean).join(" · ");
+});
+
 function startEdit() {
   draft.value = props.message.content;
   editing.value = true;
@@ -217,6 +231,13 @@ async function copy() {
               <span v-if="usage.input">↑{{ usage.input }}</span>
               <span v-if="usage.output" class="ml-1">↓{{ usage.output }}</span>
               <span v-if="usage.cost" class="ml-1.5">{{ usage.cost }}</span>
+            </span>
+            <span
+              v-if="debugInfo"
+              class="hidden max-w-48 shrink-0 truncate font-mono text-[10px] text-muted-foreground/60 sm:inline"
+              :title="debugInfo"
+            >
+              {{ debugInfo }}
             </span>
           </div>
 

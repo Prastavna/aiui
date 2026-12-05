@@ -1,7 +1,13 @@
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "@/lib/storage";
-import type { AppSettings, GenerationParams, ModelRef, SavedPrompt } from "@/lib/types";
+import type {
+  AppSettings,
+  ExperimentalSettings,
+  GenerationParams,
+  ModelRef,
+  SavedPrompt,
+} from "@/lib/types";
 import { uid } from "@/lib/utils";
 
 export const useSettingsStore = defineStore("settings", () => {
@@ -52,6 +58,14 @@ export const useSettingsStore = defineStore("settings", () => {
     settings.value.defaults = { ...settings.value.defaults, ...patch };
   }
 
+  function updateExperimental(patch: Partial<ExperimentalSettings>) {
+    settings.value.experimental = { ...settings.value.experimental, ...patch };
+  }
+
+  function markChangelogSeen(version: string) {
+    settings.value.changelogSeenVersion = version;
+  }
+
   function addPrompt(title: string, prompt: string) {
     const text = prompt.trim();
     if (!text) return;
@@ -72,7 +86,11 @@ export const useSettingsStore = defineStore("settings", () => {
   }
 
   function reset() {
+    // "Seen" is a read marker, not a preference: resetting the rest of the
+    // settings should not make the changelog unread again.
+    const seen = settings.value.changelogSeenVersion;
     settings.value = structuredClone(DEFAULT_SETTINGS);
+    settings.value.changelogSeenVersion = seen;
   }
 
   function replace(next: AppSettings) {
@@ -82,6 +100,9 @@ export const useSettingsStore = defineStore("settings", () => {
       savedPrompts: Array.isArray(next.savedPrompts)
         ? next.savedPrompts
         : DEFAULT_SETTINGS.savedPrompts,
+      experimental: { ...DEFAULT_SETTINGS.experimental, ...next.experimental },
+      changelogSeenVersion:
+        typeof next.changelogSeenVersion === "string" ? next.changelogSeenVersion : null,
     };
   }
 
@@ -93,6 +114,8 @@ export const useSettingsStore = defineStore("settings", () => {
     setDefaultModel,
     setFallbackModel,
     updateDefaults,
+    updateExperimental,
+    markChangelogSeen,
     addPrompt,
     updatePrompt,
     removePrompt,

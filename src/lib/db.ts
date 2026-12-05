@@ -195,3 +195,24 @@ export async function importData(chats: Chat[], messages: Message[]): Promise<vo
     tx.done,
   ]);
 }
+
+/**
+ * Closes the open connection and removes the whole database. Used by the
+ * settings danger zone; the caller is expected to reload afterwards.
+ */
+export async function deleteDatabase(): Promise<void> {
+  if (dbPromise) {
+    const db = await dbPromise;
+    db.close();
+    dbPromise = null;
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(DB_NAME);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error ?? new Error("Could not delete IndexedDB."));
+    // Another tab still holding the database open blocks deletion. Treat that
+    // as a failure rather than pretending the wipe completed.
+    request.onblocked = () => reject(new Error("Close other aiui tabs and try again."));
+  });
+}
