@@ -6,13 +6,16 @@
  * the model. Anything we cannot faithfully decode as UTF-8 text is rejected
  * with a reason instead.
  */
-export type AttachmentKind = "image" | "text" | "unsupported";
+export type AttachmentKind = "image" | "text" | "pdf" | "unsupported";
 
 export interface FileLike {
   name: string;
   type: string;
   size: number;
 }
+
+/** MIME types that are PDFs even when the browser omits or renames the type. */
+const PDF_MIME_TYPES = new Set(["application/pdf", "application/x-pdf", "application/acrobat"]);
 
 /** MIME types that are genuinely text even though they don't start with text/. */
 const TEXT_MIME_TYPES = new Set([
@@ -164,13 +167,14 @@ function extensionOf(name: string): string {
  */
 export function classifyAttachment(file: FileLike): AttachmentKind {
   const type = file.type.toLowerCase().split(";")[0]?.trim() ?? "";
+  const extension = extensionOf(file.name);
 
   if (type.startsWith("image/")) return "image";
+  if (PDF_MIME_TYPES.has(type) || extension === "pdf") return "pdf";
   if (type.startsWith("text/")) return "text";
   if (TEXT_MIME_TYPES.has(type)) return "text";
   if (TEXT_FILENAMES.has(baseName(file.name))) return "text";
 
-  const extension = extensionOf(file.name);
   if (TEXT_EXTENSIONS.has(extension)) return "text";
 
   return "unsupported";
@@ -181,9 +185,6 @@ export function unsupportedAttachmentReason(file: FileLike): string {
   const type = file.type.toLowerCase();
   const name = file.name || "This file";
 
-  if (type === "application/pdf" || extensionOf(file.name) === "pdf") {
-    return `${name} is a PDF. PDFs aren't supported yet — paste the text instead.`;
-  }
   if (type.startsWith("audio/")) {
     return `${name} is audio. Attach a text transcript instead.`;
   }
@@ -193,5 +194,5 @@ export function unsupportedAttachmentReason(file: FileLike): string {
   if (type.startsWith("application/")) {
     return `${name} looks like a binary file, so it can't be read as text.`;
   }
-  return `${name} isn't a text or image file, so it can't be attached.`;
+  return `${name} isn't a text, image, or PDF file, so it can't be attached.`;
 }

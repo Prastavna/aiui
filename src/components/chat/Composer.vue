@@ -1,11 +1,30 @@
 <script setup lang="ts">
-import { ArrowUp, BookMarked, Mic, Paperclip, Settings2, Square, X } from "lucide-vue-next";
+import {
+  AlertTriangle,
+  ArrowUp,
+  BookMarked,
+  FileText,
+  Loader2,
+  Mic,
+  Paperclip,
+  RefreshCw,
+  Settings2,
+  Square,
+  X,
+} from "lucide-vue-next";
 import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from "reka-ui";
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import Button from "@/components/ui/Button.vue";
 import { classifyAttachment, unsupportedAttachmentReason } from "@/lib/attachments";
 import { readDraft, writeDraft } from "@/lib/drafts";
+import {
+  choosePdfMode,
+  describePdfError,
+  extractPdfText,
+  MAX_PDF_BYTES,
+  type PdfExtraction,
+} from "@/lib/pdf";
 import {
   type DictationHandle,
   insertTranscript,
@@ -17,6 +36,13 @@ import type { Attachment } from "@/lib/types";
 import { formatBytes, uid } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/settings";
 
+/** Composer-only state; it never needs to reach IndexedDB or exports. */
+type PendingAttachment = Attachment & {
+  status?: "extracting" | "ready" | "error";
+  progress?: { page: number; total: number };
+  error?: string;
+};
+
 const props = defineProps<{
   streaming: boolean;
   disabled: boolean;
@@ -24,6 +50,10 @@ const props = defineProps<{
   disabledReason?: string | null;
   /** Chat the draft belongs to; null means the not-yet-created chat. */
   draftKey: string | null;
+  /** The selected provider accepts a PDF as a native file part. */
+  nativePdfSupported: boolean;
+  /** Provider preflight limits; null means native PDF is unavailable. */
+  nativePdfLimit?: { maxBytes: number; maxPages: number } | null;
 }>();
 const emit = defineEmits<{
   send: [text: string, attachments: Attachment[]];
@@ -37,7 +67,7 @@ const savedPrompts = computed(() => settingsStore.settings.savedPrompts);
 const promptsOpen = ref(false);
 
 const text = ref("");
-const attachments = ref<Attachment[]>([]);
+const attachments = ref<PendingAttachment[]>([]);
 const textarea = ref<HTMLTextAreaElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 const dragging = ref(false);
@@ -55,38 +85,63 @@ const canSend = computed(
   () =>
     !props.disabled &&
     !props.streaming &&
+    attachments.value.every(
+      (attachment) => attachment.kind !== "pdf" || attachment.status === "ready",
+    ) &&
     (text.value.trim().length > 0 || attachments.value.length > 0),
 );
 
 /**
  * Thumbnail URLs, rebuilt in a watcher so the prior batch gets revoked.
- * A computed would leak a URL per recompute.
+ * A computed would leak a URL per recompute. Only image identity is tracked,
+ * so PDF progress updates do not churn object URLs.
  */
-const previews = ref<{ id: string; name: string; url: string | null }[]>([]);
+const previewUrls = ref<Record<string, string>>({});
 
 function revokePreviews() {
-  for (const preview of previews.value) {
-    if (preview.url) URL.revokeObjectURL(preview.url);
-  }
+  for (const url of Object.values(previewUrls.value)) URL.revokeObjectURL(url);
+  previewUrls.value = {};
 }
 
 watch(
-  attachments,
-  (list) => {
+  () =>
+    attachments.value
+      .filter((attachment) => attachment.kind === "image" && attachment.blob)
+      .map((attachment) => ({ id: attachment.id, blob: attachment.blob })),
+  (images) => {
     revokePreviews();
-    previews.value = list.map((attachment) => ({
-      id: attachment.id,
-      name: attachment.name,
-      url:
-        attachment.kind === "image" && attachment.blob
-          ? URL.createObjectURL(attachment.blob)
-          : null,
-    }));
+    previewUrls.value = Object.fromEntries(
+      images.map((image) => [image.id, URL.createObjectURL(image.blob as Blob)]),
+    );
   },
-  { deep: true, immediate: true },
+  { immediate: true },
 );
 
 onUnmounted(revokePreviews);
+
+function allowsNative(size: number, pageCount: number): boolean {
+  if (!props.nativePdfSupported) return false;
+  const limit = props.nativePdfLimit;
+  return !limit || (size <= limit.maxBytes && pageCount <= limit.maxPages);
+}
+
+// Changing to a text-only (or stricter) model must not leave an attachment
+// marked native when the provider cannot take it.
+watch(
+  () => [props.nativePdfSupported, props.nativePdfLimit] as const,
+  () => {
+    for (const attachment of attachments.value) {
+      if (
+        attachment.kind === "pdf" &&
+        attachment.pdfMode === "native" &&
+        !allowsNative(attachment.size, attachment.pageCount ?? 0)
+      ) {
+        attachment.pdfMode = "text";
+      }
+    }
+  },
+  { deep: true },
+);
 
 // A hidden tab or a disabled composer should never keep the microphone open.
 watch(
@@ -153,6 +208,91 @@ watch(
 
 onUnmounted(() => flushDraft());
 
+/** One PDF extraction at a time keeps memory and worker pressure predictable. */
+const pdfControllers = new Map<string, AbortController>();
+let pdfQueue: Promise<void> = Promise.resolve();
+let disposed = false;
+
+onUnmounted(() => {
+  disposed = true;
+  for (const controller of pdfControllers.values()) controller.abort();
+  pdfControllers.clear();
+});
+
+function findAttachment(id: string): PendingAttachment | undefined {
+  return attachments.value.find((attachment) => attachment.id === id);
+}
+
+function applyExtraction(attachment: PendingAttachment, result: PdfExtraction) {
+  attachment.text = result.text;
+  attachment.pageCount = result.pageCount;
+  attachment.emptyPages = result.emptyPages;
+  attachment.truncated = result.truncated;
+  attachment.pdfMode = choosePdfMode(result, allowsNative(attachment.size, result.pageCount));
+}
+
+function queuePdfExtraction(id: string) {
+  pdfQueue = pdfQueue.then(() => extractAttachment(id)).catch(() => undefined);
+}
+
+async function extractAttachment(id: string) {
+  if (disposed) return;
+  const attachment = findAttachment(id);
+  if (!attachment?.blob) return;
+
+  const controller = new AbortController();
+  pdfControllers.set(id, controller);
+  attachment.status = "extracting";
+  attachment.error = undefined;
+  attachment.progress = { page: 0, total: 0 };
+
+  try {
+    const result = await extractPdfText(attachment.blob, {
+      signal: controller.signal,
+      onProgress: (page, total) => {
+        const live = findAttachment(id);
+        if (!live) return;
+        live.progress = { page, total };
+      },
+    });
+
+    const live = findAttachment(id);
+    if (!live) return;
+    applyExtraction(live, result);
+    live.status = "ready";
+    live.progress = undefined;
+    live.error = undefined;
+    if (result.warnings.length) showToast(result.warnings[0]);
+  } catch (error) {
+    const live = findAttachment(id);
+    if (!live) return;
+    if (error instanceof Error && "code" in error && error.code === "aborted") {
+      attachments.value = attachments.value.filter((candidate) => candidate.id !== id);
+      return;
+    }
+    live.status = "error";
+    live.progress = undefined;
+    live.error = describePdfError(error);
+  } finally {
+    pdfControllers.delete(id);
+  }
+}
+
+function retryAttachment(id: string) {
+  const attachment = findAttachment(id);
+  if (!attachment?.blob) return;
+  attachment.status = "extracting";
+  attachment.error = undefined;
+  queuePdfExtraction(id);
+}
+
+function setPdfMode(id: string, mode: "text" | "native") {
+  const attachment = findAttachment(id);
+  if (!attachment || attachment.status !== "ready") return;
+  if (mode === "native" && !allowsNative(attachment.size, attachment.pageCount ?? 0)) return;
+  attachment.pdfMode = mode;
+}
+
 async function addFiles(files: FileList | File[]) {
   for (const file of Array.from(files)) {
     const kind = classifyAttachment(file);
@@ -171,6 +311,30 @@ async function addFiles(files: FileList | File[]) {
         kind: "image",
         blob: file,
       });
+      continue;
+    }
+
+    if (kind === "pdf") {
+      if (file.size > MAX_PDF_BYTES) {
+        showToast(
+          `${file.name} is ${formatBytes(file.size)}. PDFs are capped at ${formatBytes(
+            MAX_PDF_BYTES,
+          )}.`,
+        );
+        continue;
+      }
+      const attachment: PendingAttachment = {
+        id: uid(),
+        name: file.name || "document.pdf",
+        mediaType: file.type || "application/pdf",
+        size: file.size,
+        kind: "pdf",
+        blob: file,
+        status: "extracting",
+        progress: { page: 0, total: 0 },
+      };
+      attachments.value.push(attachment);
+      queuePdfExtraction(attachment.id);
       continue;
     }
 
@@ -217,6 +381,8 @@ function onFilePicked(event: Event) {
 }
 
 function removeAttachment(id: string) {
+  pdfControllers.get(id)?.abort();
+  pdfControllers.delete(id);
   attachments.value = attachments.value.filter((attachment) => attachment.id !== id);
 }
 
@@ -290,7 +456,10 @@ function submit() {
   if (!canSend.value) return;
   // Words still being recognised belong to the draft that's now leaving.
   dictation.value?.abort();
-  emit("send", text.value, attachments.value);
+  const sendable: Attachment[] = attachments.value.map(
+    ({ status: _status, progress: _progress, error: _error, ...attachment }) => attachment,
+  );
+  emit("send", text.value, sendable);
   text.value = "";
   attachments.value = [];
   cancelDraftTimer();
@@ -337,20 +506,101 @@ defineExpose({ fill, focus });
         @dragleave="dragging = false"
         @drop.prevent="onDrop"
       >
-        <div v-if="previews.length" class="flex flex-wrap gap-2 p-2.5 pb-0">
-          <div v-for="attachment in previews" :key="attachment.id" class="relative">
+        <div v-if="attachments.length" class="flex flex-wrap gap-2 p-2.5 pb-0">
+          <div v-for="attachment in attachments" :key="attachment.id" class="relative">
             <img
-              v-if="attachment.url"
-              :src="attachment.url"
+              v-if="attachment.kind === 'image' && previewUrls[attachment.id]"
+              :src="previewUrls[attachment.id]"
               :alt="attachment.name"
               class="size-16 rounded-lg border border-border object-cover"
             />
             <span
-              v-else
+              v-else-if="attachment.kind === 'text'"
               class="flex h-16 max-w-40 items-center rounded-lg border border-border bg-muted px-2 font-mono text-xs break-all text-muted-foreground"
             >
               {{ attachment.name }}
             </span>
+            <div
+              v-else
+              class="w-68 max-w-[min(18rem,80vw)] rounded-lg border border-border bg-muted/60 p-2.5"
+            >
+              <div class="flex items-start gap-2">
+                <FileText class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-xs font-medium" :title="attachment.name">
+                    {{ attachment.name }}
+                  </p>
+
+                  <p
+                    v-if="attachment.status === 'extracting'"
+                    class="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground"
+                  >
+                    <Loader2 class="size-3 animate-spin" />
+                    <span>
+                      Reading
+                      <template v-if="attachment.progress?.total">
+                        {{ attachment.progress.page }}/{{ attachment.progress.total }}
+                      </template>
+                      <template v-else>page 0</template>
+                      …
+                    </span>
+                  </p>
+
+                  <p
+                    v-else-if="attachment.status === 'error'"
+                    class="mt-1 flex items-start gap-1 text-[11px] leading-4 text-destructive"
+                  >
+                    <AlertTriangle class="mt-0.5 size-3 shrink-0" />
+                    <span>{{ attachment.error }}</span>
+                  </p>
+
+                  <p v-else class="mt-1 text-[11px] text-muted-foreground">
+                    {{ attachment.pageCount ?? 0 }} pages ·
+                    {{ formatBytes(attachment.size) }}
+                    <span v-if="attachment.emptyPages?.length" class="text-warning"> · scan </span>
+                    <span v-if="attachment.pdfMode === 'native'"> · original PDF</span>
+                  </p>
+
+                  <p v-if="attachment.truncated" class="mt-1 text-[11px] text-warning">
+                    Only the first pages were read.
+                  </p>
+
+                  <div
+                    v-if="
+                      attachment.status === 'ready' &&
+                      allowsNative(attachment.size, attachment.pageCount ?? 0)
+                    "
+                    class="mt-1.5 flex items-center gap-2"
+                  >
+                    <button
+                      type="button"
+                      class="text-[11px] font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+                      @click="
+                        setPdfMode(
+                          attachment.id,
+                          attachment.pdfMode === 'native' ? 'text' : 'native',
+                        )
+                      "
+                    >
+                      {{
+                        attachment.pdfMode === "native" ? "Use extracted text" : "Send original PDF"
+                      }}
+                    </button>
+                  </div>
+
+                  <button
+                    v-if="attachment.status === 'error'"
+                    type="button"
+                    class="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    @click="retryAttachment(attachment.id)"
+                  >
+                    <RefreshCw class="size-3" />
+                    Try again
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <button
               type="button"
               class="absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:text-foreground"

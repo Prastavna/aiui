@@ -60,10 +60,21 @@ export interface Attachment {
   /** MIME type; anything starting with image/ renders as a thumbnail. */
   mediaType: string;
   size: number;
-  /** Images are stored as blobs; text files keep their decoded contents. */
-  kind: "image" | "text";
+  /**
+   * Images are stored as blobs; text files keep their decoded contents; PDFs
+   * keep both the original blob and the text extracted in the browser.
+   */
+  kind: "image" | "text" | "pdf";
   blob?: Blob;
   text?: string;
+  /** PDF only: total pages in the original document. */
+  pageCount?: number;
+  /** PDF only: pages with little or no text layer, such as scans. */
+  emptyPages?: number[];
+  /** PDF only: inline the extraction, or send the original file part. */
+  pdfMode?: "text" | "native";
+  /** PDF only: extraction stopped at the configured page or character cap. */
+  truncated?: boolean;
 }
 
 export type MessageRole = "user" | "assistant" | "system";

@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { buildModelMessages, deriveTitle, streamAssistant } from "@/lib/chat-engine";
 import * as db from "@/lib/db";
 import { clearDrafts, deleteDraft } from "@/lib/drafts";
+import { nativePdfLimits } from "@/lib/providers/capabilities";
 import { sessionHeaders } from "@/lib/providers/presets";
 import { explainNetworkError, isRetryableError } from "@/lib/providers/resolve";
 import { showToast } from "@/lib/toast";
@@ -268,10 +269,16 @@ export const useChatsStore = defineStore("chats", () => {
 
       const model = providersStore.resolve(modelRef);
       const provider = providersStore.byId(modelRef.providerId);
+      const pdfLimits = provider ? nativePdfLimits(provider.protocol) : null;
       const modelMessages = await buildModelMessages(
         messages.value.slice(0, -1),
         effectiveParams.value.systemPrompt,
         settingsStore.settings.contextLimit,
+        {
+          nativePdf: pdfLimits !== null,
+          nativePdfMaxBytes: pdfLimits?.maxBytes,
+          nativePdfMaxPages: pdfLimits?.maxPages,
+        },
       );
 
       const { text, reasoning, usage, finishReason } = await streamAssistant({
@@ -395,8 +402,11 @@ export const useChatsStore = defineStore("chats", () => {
     }
 
     // Name the chat from its opening message rather than leaving "New chat".
-    if (chat.title === "New chat" && trimmed) {
-      chat = { ...chat, title: deriveTitle(trimmed) };
+    // A PDF-only turn names the chat after the file.
+    const titleSource =
+      trimmed || attachments[0]?.name.replace(/\.[^.]+$/, "").trim() || attachments[0]?.name || "";
+    if (chat.title === "New chat" && titleSource) {
+      chat = { ...chat, title: deriveTitle(titleSource) };
       await persistChat(chat);
     }
 

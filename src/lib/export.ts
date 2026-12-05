@@ -20,12 +20,16 @@ export function chatToMarkdown(chat: Chat, messages: Message[]): string {
       lines.push(`_Model: \`${message.model.modelId}\`_`, "");
     }
 
-    const textAttachments = message.attachments.filter((attachment) => attachment.kind === "text");
-    if (textAttachments.length) {
-      lines.push(
-        `_Attachments: ${textAttachments.map((attachment) => attachment.name).join(", ")}_`,
-        "",
+    const documentAttachments = message.attachments.filter(
+      (attachment) => attachment.kind === "text" || attachment.kind === "pdf",
+    );
+    if (documentAttachments.length) {
+      const labels = documentAttachments.map((attachment) =>
+        attachment.kind === "pdf" && attachment.pageCount
+          ? `${attachment.name} (${attachment.pageCount} pages)`
+          : attachment.name,
       );
+      lines.push(`_Attachments: ${labels.join(", ")}_`, "");
     }
 
     if (message.reasoning?.trim()) {

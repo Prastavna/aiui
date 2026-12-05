@@ -139,11 +139,12 @@ async function exportData() {
     version: 1,
     exportedAt: Date.now(),
     chats,
-    // Blobs don't survive JSON; images are dropped and noted in the filename.
+    // Blobs don't survive JSON; images are dropped and PDF originals are
+    // dropped, while extracted text remains useful in a backup.
     messages: messages.map((message) => ({
       ...message,
       attachments: message.attachments
-        .filter((attachment) => attachment.kind === "text")
+        .filter((attachment) => attachment.kind === "text" || attachment.kind === "pdf")
         .map(({ blob: _blob, ...rest }) => rest),
     })),
     providers: providersStore.providers.map((provider) =>
@@ -164,7 +165,7 @@ async function exportData() {
 
   dataStatus.value = includeKeys.value
     ? "Exported, including API keys — treat the file as a secret."
-    : "Exported without API keys. Images were not included.";
+    : "Exported without API keys. Images and PDF originals were not included; extracted PDF text was.";
 }
 
 async function importData(event: Event) {

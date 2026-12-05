@@ -14,7 +14,7 @@ import {
 import { computed, onUnmounted, ref, watch } from "vue";
 import Button from "@/components/ui/Button.vue";
 import Textarea from "@/components/ui/Textarea.vue";
-import type { Message } from "@/lib/types";
+import type { Attachment, Message } from "@/lib/types";
 import { estimateCost, formatCost, formatTokens } from "@/lib/usage";
 import { formatBytes } from "@/lib/utils";
 import { useProvidersStore } from "@/stores/providers";
@@ -85,7 +85,18 @@ watch(
 
 onUnmounted(revokeImageUrls);
 
-const textAttachments = computed(() => props.message.attachments.filter((a) => a.kind === "text"));
+const documentAttachments = computed(() =>
+  props.message.attachments.filter(
+    (attachment) => attachment.kind === "text" || attachment.kind === "pdf",
+  ),
+);
+
+function attachmentLabel(file: Attachment): string {
+  if (file.kind !== "pdf") return `${file.name} · ${formatBytes(file.size)}`;
+  const pages = file.pageCount ? ` · ${file.pageCount} pages` : "";
+  const mode = file.pdfMode === "native" ? " · original" : "";
+  return `${file.name} · ${formatBytes(file.size)}${pages}${mode}`;
+}
 
 /**
  * Token counts are only shown when the provider reports them; the cost adds a
@@ -154,16 +165,16 @@ async function copy() {
       </div>
 
       <div
-        v-if="textAttachments.length"
+        v-if="documentAttachments.length"
         class="mb-2 flex flex-wrap gap-2"
         :class="isUser ? 'justify-end' : 'justify-start'"
       >
         <span
-          v-for="file in textAttachments"
+          v-for="file in documentAttachments"
           :key="file.id"
           class="rounded-lg border border-border bg-muted px-2 py-1 font-mono text-xs text-muted-foreground"
         >
-          {{ file.name }} · {{ formatBytes(file.size) }}
+          {{ attachmentLabel(file) }}
         </span>
       </div>
 
@@ -178,7 +189,7 @@ async function copy() {
 
       <template v-else>
         <div
-          v-if="isUser"
+          v-if="isUser && message.content"
           class="rounded-2xl rounded-br-sm bg-bubble px-4 py-2.5 text-[0.9375rem] leading-7 whitespace-pre-wrap text-bubble-foreground shadow-xs"
         >
           {{ message.content }}

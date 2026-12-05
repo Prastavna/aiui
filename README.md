@@ -42,6 +42,27 @@ any static host or opened directly.
 - **Fallback model.** Set one in Settings → Defaults; a rate limit, timeout,
   overload, or network failure before any text is retried once with it.
 
+## PDFs
+
+Attach a PDF the same way as an image or text file. The text layer is read in
+the browser with pdf.js, so the file is not uploaded anywhere just to inspect
+it. The reply can then use the document on every provider, including the
+text-only local OpenCode server.
+
+- Text-layer PDFs are inlined into the prompt with page markers.
+- Scanned or image-only PDFs are flagged. On OpenAI, Anthropic, and Google you
+  can switch that attachment to **Send original PDF** so the provider can read
+  the pages visually. The switch is hidden for text-only providers.
+- PDFs are capped at 20 MB, 200 pages, and about 400,000 characters read per
+  file. Truncation is shown in the attachment card and in the prompt.
+- Password-protected and damaged PDFs fail with a specific message rather than
+  being decoded as mojibake.
+- The original file and extracted text are stored locally with the message.
+  Exports omit PDF blobs but keep the extracted text.
+
+pdf.js is loaded lazily, so the initial app bundle does not include it. The
+worker and extractor chunk are precached by the PWA for offline use.
+
 ## Installable app (PWA)
 
 A production build is installable from any HTTPS host (or `localhost` via
@@ -157,7 +178,8 @@ src/
     db.ts                 IndexedDB: chats, messages, attachment blobs, search
     storage.ts            localStorage: settings and provider configs
     drafts.ts             per-chat composer drafts in localStorage
-    attachments.ts        classify a file as image, text or unsupported
+    attachments.ts        classify a file as image, text, PDF or unsupported
+    pdf.ts                client-side PDF text extraction and quality checks
     export.ts             one chat → Markdown, safe filenames, downloads
     share.ts              Web Share Target query parsing
     usage.ts              token formatting, cost estimates, context totals
@@ -167,6 +189,7 @@ src/
     markdown.ts           markdown-it + Shiki, sanitized rendering
     providers/
       presets.ts          the provider registry
+      capabilities.ts     protocol features such as native PDF input
       resolve.ts          config → AI SDK model, discovery, errors, fallback
   stores/                 Pinia: providers, chats, settings
   components/

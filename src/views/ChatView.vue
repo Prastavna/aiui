@@ -24,6 +24,7 @@ import ParamsPanel from "@/components/chat/ParamsPanel.vue";
 import Button from "@/components/ui/Button.vue";
 import { openPalette } from "@/lib/palette";
 import { describeNoModels } from "@/lib/providers/availability";
+import { nativePdfLimits, supportsNativePdf } from "@/lib/providers/capabilities";
 import { takeShareIntent } from "@/lib/share";
 import { showToast } from "@/lib/toast";
 import type { Attachment, ModelRef } from "@/lib/types";
@@ -76,6 +77,21 @@ const currentModel = computed<ModelRef | null>(
 );
 
 const modelLabel = computed(() => providersStore.labelFor(currentModel.value));
+
+/** Native PDF is only offered for direct providers whose SDK model accepts it. */
+const nativePdfSupported = computed(() => {
+  const provider = currentModel.value
+    ? providersStore.byId(currentModel.value.providerId)
+    : undefined;
+  return provider ? supportsNativePdf(provider.protocol) : false;
+});
+
+const nativePdfLimit = computed(() => {
+  const provider = currentModel.value
+    ? providersStore.byId(currentModel.value.providerId)
+    : undefined;
+  return provider ? nativePdfLimits(provider.protocol) : null;
+});
 
 /** The setup checklist starts where the user actually is. */
 const setupSteps = computed(() =>
@@ -514,6 +530,8 @@ async function newChat() {
     :streaming="chatsStore.streaming"
     :disabled="!hasProviders"
     :disabled-reason="noModelsReason"
+    :native-pdf-supported="nativePdfSupported"
+    :native-pdf-limit="nativePdfLimit"
     @send="onSend"
     @stop="chatsStore.stop()"
   />

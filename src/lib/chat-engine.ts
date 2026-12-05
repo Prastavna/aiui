@@ -1,5 +1,5 @@
 import { type LanguageModel, type ModelMessage, streamText } from "ai";
-import type { GenerationParams, Message, TokenUsage } from "./types";
+import type { Attachment, GenerationParams, Message, TokenUsage } from "./types";
 import { normaliseUsage } from "./usage";
 
 /** Chunks handed back to the store as the response streams in. */
@@ -8,23 +8,67 @@ export interface StreamHandlers {
   onReasoning: (delta: string) => void;
 }
 
+export interface BuildMessageOptions {
+  /** The selected provider accepts a PDF as a file part. */
+  nativePdf?: boolean;
+  /** Preflight limits for native PDFs; over-limit files fall back to text. */
+  nativePdfMaxBytes?: number;
+  nativePdfMaxPages?: number;
+}
+
 async function blobToBytes(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
+}
+
+function escapeAttribute(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+}
+
+function fileFence(name: string, text: string, attributes = ""): string {
+  return `<file name="${escapeAttribute(name)}"${attributes}>\n${text}\n</file>`;
+}
+
+function pdfFence(attachment: Attachment): string {
+  const pages = attachment.pageCount ? ` pages="${attachment.pageCount}"` : "";
+  return fileFence(attachment.name, attachment.text ?? "", ` type="pdf"${pages}`);
+}
+
+/** A fully textless PDF is better explained than sent as empty page markers. */
+function inlinePdfBody(attachment: Attachment): string {
+  const content = (attachment.text ?? "").replace(/--- page \d+ ---/g, "").trim();
+  if (!content) {
+    return `[No text could be extracted from ${attachment.name}. It may be a scanned PDF.]`;
+  }
+  return pdfFence(attachment);
 }
 
 /**
  * Converts stored messages into the AI SDK's wire format.
  *
  * Image attachments become image parts (vision models read them directly);
- * text attachments are inlined into the prompt with a filename fence, which
- * works on every model rather than only those accepting file parts.
+ * text and PDF text attachments are inlined into the prompt with a filename
+ * fence, which works on every model rather than only those accepting file
+ * parts. A PDF explicitly marked native becomes a file part when the selected
+ * provider supports one.
  */
 export async function buildModelMessages(
   messages: Message[],
   systemPrompt: string,
   contextLimit: number,
+  options: BuildMessageOptions = {},
 ): Promise<ModelMessage[]> {
-  const usable = messages.filter((m) => !m.error && m.content.trim().length > 0);
+  const usable = messages.filter((m) => {
+    if (m.error) return false;
+    return (
+      m.content.trim().length > 0 ||
+      m.attachments.some(
+        (a) =>
+          (a.kind === "image" && Boolean(a.blob)) ||
+          a.kind === "pdf" ||
+          (a.kind === "text" && Boolean(a.text)),
+      )
+    );
+  });
   const windowed = contextLimit > 0 ? usable.slice(-contextLimit) : usable;
 
   const result: ModelMessage[] = [];
@@ -42,15 +86,38 @@ export async function buildModelMessages(
 
     const images = message.attachments.filter((a) => a.kind === "image" && a.blob);
     const texts = message.attachments.filter((a) => a.kind === "text" && a.text);
+    const pdfs = message.attachments.filter((a) => a.kind === "pdf");
+    const nativePdfs =
+      options.nativePdf === true
+        ? pdfs.filter(
+            (a) =>
+              a.pdfMode === "native" &&
+              a.blob &&
+              (options.nativePdfMaxBytes === undefined || a.size <= options.nativePdfMaxBytes) &&
+              (options.nativePdfMaxPages === undefined ||
+                (a.pageCount ?? 0) <= options.nativePdfMaxPages),
+          )
+        : [];
+    const inlinePdfs = pdfs.filter((a) => !nativePdfs.includes(a));
 
-    const body = texts.length
-      ? [
-          ...texts.map((a) => `<file name="${a.name}">\n${a.text ?? ""}\n</file>`),
-          message.content,
-        ].join("\n\n")
-      : message.content;
+    const body = [
+      ...texts.map((a) => fileFence(a.name, a.text ?? "")),
+      ...inlinePdfs.map(inlinePdfBody),
+      message.content,
+    ]
+      .filter((part) => part.trim().length > 0)
+      .join("\n\n");
 
-    if (!images.length) {
+    const fileParts = await Promise.all(
+      nativePdfs.map(async (a) => ({
+        type: "file" as const,
+        data: await blobToBytes(a.blob as Blob),
+        mediaType: "application/pdf",
+        filename: a.name,
+      })),
+    );
+
+    if (!images.length && !fileParts.length) {
       result.push({ role: "user", content: body });
       continue;
     }
@@ -58,6 +125,7 @@ export async function buildModelMessages(
     result.push({
       role: "user",
       content: [
+        ...fileParts,
         ...(await Promise.all(
           images.map(async (a) => ({
             type: "image" as const,
@@ -65,7 +133,7 @@ export async function buildModelMessages(
             mediaType: a.mediaType,
           })),
         )),
-        { type: "text" as const, text: body },
+        ...(body.trim() ? [{ type: "text" as const, text: body }] : []),
       ],
     });
   }

@@ -4,6 +4,16 @@ import { classifyAttachment, unsupportedAttachmentReason } from "./attachments";
 import { buildModelMessages, deriveTitle } from "./chat-engine";
 import { chatToMarkdown, exportFileName, exportFileSlug } from "./export";
 import { initHighlighter, renderMarkdown } from "./markdown";
+import {
+  choosePdfMode,
+  describePdfError,
+  formatPdfPages,
+  isPdfBytes,
+  normalizePdfText,
+  PdfExtractionError,
+  extractPdfText,
+  textItemsToText,
+} from "./pdf";
 import { describeNoModels } from "./providers/availability";
 import { duplicateHeaderNames, type HeaderRow, rowsToHeaders } from "./providers/headers";
 import { sessionHeaders } from "./providers/presets";
@@ -99,12 +109,22 @@ describe("chatToMarkdown", () => {
             kind: "text",
             text: "secret contents",
           },
+          {
+            id: "a2",
+            name: "paper.pdf",
+            mediaType: "application/pdf",
+            size: 20,
+            kind: "pdf",
+            pageCount: 12,
+            text: "page contents",
+          },
         ],
       }),
     ]);
 
-    expect(markdown).toContain("_Attachments: main.ts_");
+    expect(markdown).toContain("_Attachments: main.ts, paper.pdf (12 pages)_");
     expect(markdown).not.toContain("secret contents");
+    expect(markdown).not.toContain("page contents");
   });
 });
 
@@ -250,17 +270,22 @@ describe("classifyAttachment", () => {
     expect(classifyAttachment(file("Dockerfile", "application/octet-stream"))).toBe("text");
   });
 
-  it("refuses binary formats instead of decoding them as text", () => {
-    expect(classifyAttachment(file("paper.pdf", "application/pdf"))).toBe("unsupported");
+  it("accepts PDFs by MIME type or extension", () => {
+    expect(classifyAttachment(file("paper.pdf", "application/pdf"))).toBe("pdf");
+    expect(classifyAttachment(file("paper.pdf", ""))).toBe("pdf");
+    expect(classifyAttachment(file("paper", "application/x-pdf"))).toBe("pdf");
+  });
+
+  it("refuses other binary formats instead of decoding them as text", () => {
     expect(classifyAttachment(file("report.docx", ""))).toBe("unsupported");
     expect(classifyAttachment(file("archive.zip", "application/zip"))).toBe("unsupported");
     expect(classifyAttachment(file("clip.mp3", "audio/mpeg"))).toBe("unsupported");
   });
 
-  it("explains why a PDF was refused", () => {
-    const reason = unsupportedAttachmentReason(file("paper.pdf", "application/pdf"));
-    expect(reason).toContain("PDF");
-    expect(reason).toContain("paper.pdf");
+  it("does not describe PDFs as unsupported", () => {
+    const reason = unsupportedAttachmentReason(file("report.docx", "application/msword"));
+    expect(reason).not.toContain("PDF");
+    expect(reason).toContain("report.docx");
   });
 });
 
@@ -277,6 +302,89 @@ describe("deriveTitle", () => {
 
   it("falls back for empty input", () => {
     expect(deriveTitle("   ")).toBe("New chat");
+  });
+});
+
+const TWO_PAGE_PDF = atob(
+  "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MTI6Mjg6MzMrMDU6MzA8L3htcDpDcmVhdGVEYXRlPgo8eG1wOk1ldGFkYXRhRGF0ZT4yMDI2LTEyLTA1VDEyOjI4OjMzKzA1OjMwPC94bXA6TWV0YWRhdGFEYXRlPgo8eG1wOkNyZWF0b3JUb29sPlVua25vd25BcHBsaWNhdGlvbjwveG1wOkNyZWF0b3JUb29sPjwvcmRmOkRlc2NyaXB0aW9uPgo8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIiB4bWxuczp4bXBNTT0naHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL21tLycgeG1wTU06RG9jdW1lbnRJRD0ndXVpZDpkNWNkNTA3Yi0yODk1LTExZmQtMDAwMC1jNjViMDZhY2FhOWEnLz4KPHJkZjpEZXNjcmlwdGlvbiByZGY6YWJvdXQ9IiIgeG1sbnM6eG1wTU09J2h0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC9tbS8nIHhtcE1NOlJlbmRpdGlvbkNsYXNzPSdkZWZhdWx0Jy8+CjxyZGY6RGVzY3JpcHRpb24gcmRmOmFib3V0PSIiIHhtbG5zOnhtcE1NPSdodHRwOi8vbnMuYWRvYmUuY29tL3hhcC8xLjAvbW0vJyB4bXBNTTpWZXJzaW9uSUQ9JzEnLz4KPHJkZjpEZXNjcmlwdGlvbiByZGY6YWJvdXQ9IiIgeG1sbnM6ZGM9J2h0dHA6Ly9wdXJsLm9yZy9kYy9lbGVtZW50cy8xLjEvJyBkYzpmb3JtYXQ9J2FwcGxpY2F0aW9uL3BkZic+PGRjOnRpdGxlPjxyZGY6QWx0PjxyZGY6bGkgeG1sOmxhbmc9J3gtZGVmYXVsdCc+VW50aXRsZWQ8L3JkZjpsaT48L3JkZjpBbHQ+PC9kYzp0aXRsZT48L3JkZjpEZXNjcmlwdGlvbj4KPC9yZGY6UkRGPgo8L3g6eG1wbWV0YT4KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIAo8P3hwYWNrZXQgZW5kPSd3Jz8+CmVuZHN0cmVhbQplbmRvYmoKOCAwIG9iago8PC9GaWx0ZXIvRmxhdGVEZWNvZGUKL1R5cGUvT2JqU3RtCi9OIDYKL0ZpcnN0IDMxL0xlbmd0aCAxNzk+PnN0cmVhbQp4nH2OQQuCMBiG7/sV300jcPu2dBnioSQ7FIjZDzAdJISTOYP+fRvdOnR8Hh5e3gQYpCAAOaAEFMARJIgYHDOEVJIso7Uk0nV1nhMnf4yjfTurox4tPannS9mha2mjb+PQ6V4BbnxIm/ekqI8IvS5368kr/C5URvdLp0xYVmcoH3q2c2eGyboTEYsjXBF6MKq1gx6L1qqw2HHGE+QsRs63QqxZHAgWuOyi+79Fnn8AEnE+xgplbmRzdHJlYW0KZW5kb2JqCjE2IDAgb2JqCjw8Ci9UeXBlIC9YUmVmCi9TaXplIDE3Ci9Sb290IDEgMCBSIC9JbmZvIDIgMCBSCi9JRCBbPDNEODdBQjBCNDNCMDAxQUJGQkM0Njc2NUUzRjJGQjdBPjwzRDg3QUIwQjQzQjAwMUFCRkJDNDY3NjVFM0YyRkI3QT5dCi9JbmRleCBbMCAxNyBdCi9XIFsxIDIgMl0KL0ZpbHRlciAvRmxhdGVEZWNvZGUvTGVuZ3RoIDY5Cj4+CnN0cmVhbQp4nGNgYPj/n5GZm4GBiYGDgZWR6SQDAyPjGiDBEAERAxMsjFzLISxGRiZLkOx/CJcJRDAzMvsAxVjWAgnunQwMAHbbB+EKZW5kc3RyZWFtCmVuZG9iagpzdGFydHhyZWYKMzAwMQolJUVPRgo=",
+);
+
+describe("extractPdfText", () => {
+  it("reads the text layer of a real two-page PDF", async () => {
+    const bytes = Uint8Array.from(TWO_PAGE_PDF, (character) => character.charCodeAt(0));
+    const result = await extractPdfText(new Blob([bytes], { type: "application/pdf" }));
+
+    expect(result.pageCount).toBe(2);
+    expect(result.text).toContain("PDF ingestion test page one.");
+    expect(result.text).toContain("Second page text for extraction.");
+    expect(result.emptyPages).toEqual([]);
+    expect(result.truncated).toBe(false);
+  }, 20_000);
+
+  it("honours a signal that is already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const bytes = Uint8Array.from(TWO_PAGE_PDF, (character) => character.charCodeAt(0));
+
+    await expect(
+      extractPdfText(new Blob([bytes], { type: "application/pdf" }), {
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ code: "aborted" });
+  });
+});
+
+describe("PDF helpers", () => {
+  it("detects the PDF signature instead of trusting the extension", () => {
+    const bytes = new TextEncoder().encode("%PDF-1.7\n");
+    expect(isPdfBytes(bytes)).toBe(true);
+    expect(isPdfBytes(new TextEncoder().encode("junk%PDF-1.7\n"))).toBe(true);
+    expect(isPdfBytes(new TextEncoder().encode("not a pdf"))).toBe(false);
+    expect(isPdfBytes(new Uint8Array([0x25, 0x50]))).toBe(false);
+  });
+
+  it("normalizes line endings, control characters and hyphenation", () => {
+    expect(normalizePdfText("exam-\r\nple\u0000\r\n\r\n\r\nnext")).toBe("example\n\nnext");
+  });
+
+  it("formats page markers for the model", () => {
+    expect(
+      formatPdfPages([
+        { number: 1, text: "first" },
+        { number: 2, text: "second" },
+      ]),
+    ).toBe("--- page 1 ---\nfirst\n\n--- page 2 ---\nsecond");
+  });
+
+  it("joins split ligature items without joining separate words", () => {
+    const item = (str: string, x: number, width: number) => ({
+      str,
+      transform: [1, 0, 0, 1, x, 700],
+      width,
+      height: 12,
+      hasEOL: false,
+    });
+    expect(textItemsToText([item("fi", 72, 6), item("fth", 78, 12)])).toBe("fifth");
+    expect(textItemsToText([item("hello", 72, 30), item("world", 110, 30)])).toBe("hello world");
+  });
+
+  it("chooses native mode only for a poor text layer on a capable provider", () => {
+    const healthy = { pageCount: 10, avgCharsPerPage: 1200, emptyPages: [] as number[] };
+    const scanned = { pageCount: 10, avgCharsPerPage: 40, emptyPages: [1, 2, 3, 4] };
+    const mixed = { pageCount: 10, avgCharsPerPage: 600, emptyPages: [2, 7, 9] };
+    const shortLeaflet = { pageCount: 2, avgCharsPerPage: 30, emptyPages: [] as number[] };
+
+    expect(choosePdfMode(healthy, true)).toBe("text");
+    expect(choosePdfMode(scanned, true)).toBe("native");
+    expect(choosePdfMode(mixed, true)).toBe("native");
+    expect(choosePdfMode(shortLeaflet, true)).toBe("text");
+    expect(choosePdfMode(scanned, false)).toBe("text");
+  });
+
+  it("explains extraction failures without leaking document text", () => {
+    expect(describePdfError(new PdfExtractionError("password"))).toContain("password");
+    expect(describePdfError(new PdfExtractionError("too-large"))).toContain("20 MB");
+    expect(describePdfError(new Error("secret page text"))).not.toContain("secret page text");
   });
 });
 
@@ -392,6 +500,170 @@ describe("buildModelMessages", () => {
     expect(parts[0].mediaType).toBe("image/png");
     expect(Array.from(parts[0].image as Uint8Array)).toEqual([1, 2, 3, 4]);
     expect(parts[1]).toEqual({ type: "text", text: "what is this" });
+  });
+
+  it("keeps a PDF-only message and inlines its page-fenced text", async () => {
+    const result = await buildModelMessages(
+      [
+        message({
+          content: "",
+          attachments: [
+            {
+              id: "p1",
+              name: "paper.pdf",
+              mediaType: "application/pdf",
+              size: 100,
+              kind: "pdf",
+              pageCount: 2,
+              pdfMode: "text",
+              text: "--- page 1 ---\nfirst\n\n--- page 2 ---\nsecond",
+            },
+          ],
+        }),
+      ],
+      "",
+      0,
+    );
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toEqual({
+      role: "user",
+      content:
+        '<file name="paper.pdf" type="pdf" pages="2">\n--- page 1 ---\nfirst\n\n--- page 2 ---\nsecond\n</file>',
+    });
+  });
+
+  it("emits a file part for a native PDF when the provider supports it", async () => {
+    const result = await buildModelMessages(
+      [
+        message({
+          content: "summarize",
+          attachments: [
+            {
+              id: "p1",
+              name: "paper.pdf",
+              mediaType: "application/pdf",
+              size: 4,
+              kind: "pdf",
+              pageCount: 2,
+              pdfMode: "native",
+              blob: new Blob([new Uint8Array([1, 2, 3, 4])], {
+                type: "application/pdf",
+              }),
+            },
+          ],
+        }),
+      ],
+      "",
+      0,
+      { nativePdf: true },
+    );
+
+    const parts = result[0].content as {
+      type: string;
+      mediaType?: string;
+      filename?: string;
+      data?: Uint8Array;
+      text?: string;
+    }[];
+    expect(parts[0]).toMatchObject({
+      type: "file",
+      mediaType: "application/pdf",
+      filename: "paper.pdf",
+    });
+    expect(Array.from(parts[0].data as Uint8Array)).toEqual([1, 2, 3, 4]);
+    expect(parts[1]).toEqual({ type: "text", text: "summarize" });
+  });
+
+  it("falls back to extracted text when native PDF is unavailable", async () => {
+    const result = await buildModelMessages(
+      [
+        message({
+          content: "",
+          attachments: [
+            {
+              id: "p1",
+              name: "scan.pdf",
+              mediaType: "application/pdf",
+              size: 4,
+              kind: "pdf",
+              pageCount: 1,
+              pdfMode: "native",
+              text: "--- page 1 ---\nrecovered text",
+              blob: new Blob([new Uint8Array([1, 2, 3, 4])], {
+                type: "application/pdf",
+              }),
+            },
+          ],
+        }),
+      ],
+      "",
+      0,
+      { nativePdf: false },
+    );
+
+    expect(typeof result[0].content).toBe("string");
+    expect(result[0].content).toContain("recovered text");
+  });
+
+  it("falls back to text when a native PDF exceeds the provider page limit", async () => {
+    const result = await buildModelMessages(
+      [
+        message({
+          content: "",
+          attachments: [
+            {
+              id: "p1",
+              name: "long.pdf",
+              mediaType: "application/pdf",
+              size: 4,
+              kind: "pdf",
+              pageCount: 200,
+              pdfMode: "native",
+              text: "--- page 1 ---\nstill searchable",
+              blob: new Blob([new Uint8Array([1, 2, 3, 4])], {
+                type: "application/pdf",
+              }),
+            },
+          ],
+        }),
+      ],
+      "",
+      0,
+      { nativePdf: true, nativePdfMaxPages: 100, nativePdfMaxBytes: 20 * 1024 * 1024 },
+    );
+
+    expect(typeof result[0].content).toBe("string");
+    expect(result[0].content).toContain("still searchable");
+  });
+
+  it("explains a fully textless PDF instead of sending empty page markers", async () => {
+    const result = await buildModelMessages(
+      [
+        message({
+          content: "",
+          attachments: [
+            {
+              id: "p1",
+              name: "scan.pdf",
+              mediaType: "application/pdf",
+              size: 4,
+              kind: "pdf",
+              pageCount: 2,
+              pdfMode: "native",
+              text: "--- page 1 ---\n\n--- page 2 ---",
+            },
+          ],
+        }),
+      ],
+      "",
+      0,
+      { nativePdf: false },
+    );
+
+    expect(result[0].content).toBe(
+      "[No text could be extracted from scan.pdf. It may be a scanned PDF.]",
+    );
   });
 });
 

@@ -61,7 +61,15 @@ function rawMessage(message: Message): Message {
     model: base.model ? toRaw(base.model) : undefined,
     usage: base.usage ? { ...toRaw(base.usage) } : undefined,
     variants: base.variants ? toRaw(base.variants).map(rawVariant) : undefined,
-    attachments: toRaw(base.attachments).map((attachment) => toRaw(attachment)),
+    attachments: toRaw(base.attachments).map((attachment) => {
+      const raw = toRaw(attachment);
+      return {
+        ...raw,
+        // Nested arrays can survive as reactive children when a caller spread
+        // a proxy into a plain object; copy them before IndexedDB sees them.
+        emptyPages: raw.emptyPages ? [...raw.emptyPages] : undefined,
+      };
+    }),
   };
 }
 
